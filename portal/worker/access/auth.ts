@@ -1,25 +1,32 @@
 import { and, eq, gt, isNull, lt, sql } from "drizzle-orm";
-import { createRemoteJWKSet, jwtVerify, type JWTVerifyGetKey } from "jose";
 import { DAY } from "../../shared/time.ts";
 import { openDb } from "../db/index.ts";
 import * as t from "../db/schema.ts";
 import type { Env } from "../env.ts";
 import { newId, randomToken, sha256, sign, unsign } from "../lib/crypto.ts";
-import { tooMany, unauthorized } from "../lib/http.ts";
+import { tooMany, unauthorized, unavailable } from "../lib/http.ts";
 import { type Ctx, loadContext } from "./context.ts";
 
 const SESSION_DAYS = 14;
-const googleKeys = createRemoteJWKSet(new URL("https://www.googleapis.com/oauth2/v3/certs"));
 
-/** Checks signature, audience, issuer, expiry, verified email, the cornell.edu domain and our nonce. */
-export async function verifyGoogle(token: string, clientId: string, nonce: string, keys: JWTVerifyGetKey = googleKeys): Promise<string> {
-  let p;
-  try {
-    p = (await jwtVerify(token, keys, { audience: clientId, issuer: ["https://accounts.google.com", "accounts.google.com"], algorithms: ["RS256"] })).payload;
-  } catch { throw unauthorized("Google sign-in couldn't be verified. Please try again."); }
-  if (p.nonce !== nonce) throw unauthorized("That sign-in expired. Please try again.");
-  if (p.hd !== "cornell.edu" || p.email_verified !== true || typeof p.email !== "string") throw unauthorized("Use your Cornell Google account (netid@cornell.edu).");
-  return p.email.toLowerCase();
+/**
+ * Asks Google who an access token belongs to. The audience check matters most: without it, a token given to any other site could be used to sign in here.
+ * Then it must be a verified address on the cornell.edu domain.
+ */
+export async function verifyGoogle(token: string, clientId: string): Promise<string> {
+  const ask = async (url: string, init: RequestInit) => {
+    const r = await fetch(url, { ...init, signal: AbortSignal.timeout(8000) }).catch(() => null);
+    if (!r || r.status >= 500) throw unavailable("Google isn't answering. Please try again in a minute.");
+    if (!r.ok) throw unauthorized("Google sign-in couldn't be verified. Please try again.");
+    return await r.json() as Record<string, unknown>;
+  };
+  const [info, who] = await Promise.all([
+    ask("https://oauth2.googleapis.com/tokeninfo", { method: "POST", body: new URLSearchParams({ access_token: token }) }),
+    ask("https://openidconnect.googleapis.com/v1/userinfo", { headers: { authorization: `Bearer ${token}` } }),
+  ]);
+  if (!clientId || info.aud !== clientId || !info.sub || info.sub !== who.sub || !(Number(info.expires_in) > 0)) throw unauthorized("Google sign-in couldn't be verified. Please try again.");
+  if (who.hd !== "cornell.edu" || who.email_verified !== true || typeof who.email !== "string") throw unauthorized("Use your Cornell Google account (netid@cornell.edu).");
+  return who.email.toLowerCase();
 }
 
 /** Never creates an account. Null means the person isn't on the active roster. */

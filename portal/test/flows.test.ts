@@ -1,4 +1,3 @@
-import { createLocalJWKSet, exportJWK, generateKeyPair, SignJWT } from "jose";
 import { and, desc, eq } from "drizzle-orm";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { PART_SIZE } from "../shared/files.ts";
@@ -20,11 +19,13 @@ const gbody = async (who: string) => (await call(who, "GET", "/attendance/me")).
 
 describe("sign-in", () => {
   it("accepts only a genuine Cornell token meant for us", async () => {
-    const { publicKey, privateKey } = await generateKeyPair("RS256"), other = await generateKeyPair("RS256");
-    const keys = createLocalJWKSet({ keys: [{ ...(await exportJWK(publicKey)), kid: "k", alg: "RS256" }] }), good = { email: "Ann@cornell.edu", email_verified: true, hd: "cornell.edu", nonce: "n" };
-    const make = (c: object, o: { aud?: string; iss?: string; exp?: string; key?: CryptoKey } = {}) => new SignJWT({ ...good, ...c }).setProtectedHeader({ alg: "RS256", kid: "k" }).setAudience(o.aud ?? "us").setIssuer(o.iss ?? "https://accounts.google.com").setIssuedAt().setExpirationTime(o.exp ?? "5m").sign(o.key ?? privateKey);
-    expect(await verifyGoogle(await make({}), "us", "n", keys)).toBe("ann@cornell.edu");
-    for (const bad of [make({ hd: "gmail.com" }), make({ hd: undefined }), make({ email_verified: false }), make({ nonce: "x" }), make({}, { aud: "them" }), make({}, { iss: "https://evil.com" }), make({}, { exp: "-1m" }), make({}, { key: other.privateKey })]) await expect(verifyGoogle(await bad, "us", "n", keys)).rejects.toThrow();
+    const info = { aud: "us", sub: "1", expires_in: "3000" }, who = { sub: "1", email: "Ann@cornell.edu", email_verified: true, hd: "cornell.edu" };
+    const google = (i: object, w: object, status = 200) => { vi.stubGlobal("fetch", async (u: string) => Response.json(u.includes("tokeninfo") ? { ...info, ...i } : { ...who, ...w }, { status })); return verifyGoogle("tok", "us"); };
+    expect(await google({}, {})).toBe("ann@cornell.edu");
+    await expect(google({ aud: "another-site" }, {})).rejects.toThrow("couldn't be verified"); await expect(google({ sub: "2" }, {})).rejects.toThrow(); await expect(google({ expires_in: "0" }, {})).rejects.toThrow();
+    for (const w of [{ hd: "gmail.com" }, { hd: undefined }, { email_verified: false }, { email: undefined }]) await expect(google({}, w)).rejects.toThrow("Cornell Google account");
+    await expect(google({}, {}, 400)).rejects.toThrow("couldn't be verified"); await expect(google({}, {}, 503)).rejects.toThrow("isn't answering");
+    vi.stubGlobal("fetch", async () => Response.json(info)); await expect(verifyGoogle("tok", "")).rejects.toThrow();
   });
   it("turns away people who aren't on the roster, and never creates them", async () => {
     expect(await startSession(env, { email: "stranger@cornell.edu" }, now)).toBeNull(); expect(await startSession(env, { email: "nobody@cornell.edu" }, now)).toBeNull();

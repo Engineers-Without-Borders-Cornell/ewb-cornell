@@ -1,5 +1,5 @@
 import { Hono } from "hono";
-import { deleteCookie, getCookie, setCookie } from "hono/cookie";
+import { deleteCookie, setCookie } from "hono/cookie";
 import { z } from "zod";
 import { FLAGS } from "../../shared/enums.ts";
 import { DAY } from "../../shared/time.ts";
@@ -7,10 +7,9 @@ import { demoPeople, listSemesters, listTeams } from "../access/admin.ts";
 import { claimScan } from "../access/attendance.ts";
 import { devPeople, endSession, rateLimit, setSessionView, startSession, verifyGoogle } from "../access/auth.ts";
 import { isLead, isStaff, seesAll } from "../access/context.ts";
-import { randomToken, sign, unsign } from "../lib/crypto.ts";
-import { type App, body, type C, forbidden, notFound, unauthorized, zId } from "../lib/http.ts";
+import { type App, body, type C, forbidden, notFound, zId } from "../lib/http.ts";
 
-export const SESSION = "ewb_session", NONCE = "ewb_nonce", PASS = "ewb_pass", DEVICE = "ewb_device";
+export const SESSION = "ewb_session", PASS = "ewb_pass", DEVICE = "ewb_device";
 const isLocal = (c: C) => ["localhost", "127.0.0.1"].includes(new URL(c.req.url).hostname);
 /** Needs the local-only config value and a local address, so it can't be switched on by accident on the live site. */
 const devAllowed = (c: C) => c.env.DEV_LOGIN === "1" && isLocal(c);
@@ -20,16 +19,12 @@ const client = (c: C) => c.req.header("cf-connecting-ip") ?? "local";
 /** Routes that work before sign-in. */
 export const publicRoutes = new Hono<App>()
   .get("/auth/config", async (c) => {
-    const nonce = randomToken(16);
-    setCookie(c, NONCE, await sign(c.env.SESSION_KEY, `nonce:${nonce}`), cookieOpts(c, 1800));
-    return c.json({ clientId: c.env.GOOGLE_CLIENT_ID, nonce, dev: devAllowed(c) ? await devPeople(c.env) : null });
+    return c.json({ clientId: c.env.GOOGLE_CLIENT_ID, dev: devAllowed(c) ? await devPeople(c.env) : null });
   })
   .post("/auth/google", async (c) => {
-    const { credential } = await body(c, z.object({ credential: z.string().max(5000) }));
+    const { token } = await body(c, z.object({ token: z.string().min(1).max(5000) }));
     await rateLimit(c.env, `login:${client(c)}`, 60, 5 * 60_000, Date.now()); // a whole room may share one campus address
-    const nonce = (await unsign(c.env.SESSION_KEY, getCookie(c, NONCE)))?.replace(/^nonce:/, "");
-    if (!nonce) throw unauthorized("That sign-in expired. Please try again.");
-    const email = await verifyGoogle(credential, c.env.GOOGLE_CLIENT_ID, nonce);
+    const email = await verifyGoogle(token, c.env.GOOGLE_CLIENT_ID);
     return finishLogin(c, await startSession(c.env, { email }, Date.now()), email);
   })
   .post("/auth/dev", async (c) => {
@@ -45,7 +40,6 @@ export const publicRoutes = new Hono<App>()
   });
 
 function finishLogin(c: C, cookie: string | null, email: string) {
-  deleteCookie(c, NONCE, { path: "/" });
   if (!cookie) return c.json({ error: "not_on_roster", email }, 403);
   setCookie(c, SESSION, cookie, cookieOpts(c, (14 * DAY) / 1000));
   return c.json({ ok: true });

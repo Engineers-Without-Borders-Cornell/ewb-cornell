@@ -59,7 +59,7 @@ In [Google Cloud](https://console.cloud.google.com), create a project called `EW
 
 1. Open **Google Auth Platform** and set up the consent screen. The audience is **External**, because the club's Gmail isn't part of Cornell's Google Workspace.
 2. Under **Audience**, press **Publish app** so the status is **In production**. In Testing, only listed test users can sign in.
-3. Under **Clients**, create a **Web application** client. Add your portal's address (no slash at the end) as an **Authorized JavaScript origin**. Leave **Authorized redirect URIs** empty: sign-in uses Google's popup button. If Google ever says `redirect_uri_mismatch`, someone has changed the button to a redirect.
+3. Under **Clients**, create a **Web application** client. Add your portal's address (no slash at the end) as an **Authorized JavaScript origin**. Leave **Authorized redirect URIs** empty: sign-in uses Google's popup. If Google ever says `redirect_uri_mismatch`, someone has changed the button to a redirect.
 4. Copy the client ID. It's used in step 5. Sign-in doesn't use the client secret.
 
 The portal asks members only for their name and email, so Google doesn't need to review it. It accepts `cornell.edu` accounts only, and only people on the roster.

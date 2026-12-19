@@ -7,8 +7,8 @@ import type { Env } from "../env.ts";
 export type App = { Bindings: Env; Variables: { ctx: Ctx } };
 export type C = Context<App>;
 
-const err = (status: 400 | 401 | 403 | 404 | 409 | 413 | 429) => (message: string) => new HTTPException(status, { message });
-export const bad = err(400), unauthorized = err(401), forbidden = err(403), conflict = err(409), tooBig = err(413), tooMany = err(429);
+const err = (status: 400 | 401 | 403 | 404 | 409 | 413 | 429 | 503) => (message: string) => new HTTPException(status, { message });
+export const bad = err(400), unauthorized = err(401), forbidden = err(403), conflict = err(409), tooBig = err(413), tooMany = err(429), unavailable = err(503);
 /** Also used for records outside your scope, so the API never confirms that they exist. */
 export const notFound = (what = "That") => err(404)(`${what} doesn't exist, or you don't have access to it.`);
 

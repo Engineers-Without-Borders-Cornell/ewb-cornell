@@ -80,8 +80,8 @@ Checked against Cloudflare's documentation in December 2026.
 
 ### 3.4 Sign-in and sessions
 
-1. Google Identity Services returns an ID token to `/api/auth/google`. Only `openid email profile` is requested.
-2. The Worker verifies the signature against Google's cached keys, plus `aud`, `iss`, `exp`, `email_verified` and `hd == "cornell.edu"`.
+1. Google's popup returns an access token, which the page sends to `/api/auth/google`. Only `openid email profile` is requested.
+2. The Worker asks Google about the token and checks `aud` (it was issued to this portal), `expires_in`, `email_verified` and `hd == "cornell.edu"`.
 3. It looks up `login_email` among active members of the current semester, or holders of a global admin grant. No match shows "Ask your E-Board to add you". Nothing is created automatically.
 4. It sets an HttpOnly, Secure, SameSite=Lax signed cookie with a random token. D1 stores only the token's hash, so a leaked backup can't be used to sign in. Expiry is 14 days, sliding.
 5. Deactivating a member revokes their sessions immediately.
