@@ -27,6 +27,7 @@ export const adminRoutes = new Hono<App>()
     await A.updateMember(c.var.ctx, c.req.param("id"), await body(c, z.object({ subteamId: zId.nullable().optional(), execTeamId: zId.nullable().optional(), course: z.enum(COURSES).optional(), credits: z.number().int().min(0).max(6).nullable().optional(), title: zText(120).nullable().optional(), isNew: z.boolean().optional(), joinedOn: zDay.optional(), active: z.boolean().optional(), loginEmail: z.string().trim().toLowerCase().regex(/^[^@\s]+@cornell\.edu$/, "must end in @cornell.edu").optional(), roles: z.array(role).min(1).max(12).optional() })));
     return c.json({ ok: true });
   })
+  .delete("/members/:id", async (c) => { await A.removeMember(c.var.ctx, c.req.param("id")); return c.json({ ok: true }); })
   .put("/flags/:key", async (c) => { await A.setFlag(c.var.ctx, z.enum(Object.keys(FLAGS) as [Flag, ...Flag[]]).parse(c.req.param("key")), (await body(c, z.object({ enabled: z.boolean() }))).enabled); return c.json({ ok: true }); })
   .get("/admins", async (c) => c.json(await A.listAdmins(c.var.ctx)))
   .put("/admins/:netid", async (c) => { await A.setAdmin(c.var.ctx, c.req.param("netid"), (await body(c, z.object({ grant: z.boolean() }))).grant); return c.json({ ok: true }); })

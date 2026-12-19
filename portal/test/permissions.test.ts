@@ -96,7 +96,7 @@ const CASES: Case[] = [
   ["GET", "/progress", undefined, anyLead], ["GET", "/progress/s1", undefined, anyLead, "/progress/:subteamId"],
   ["PUT", "/progress/s1/snapshot", { ...snap, version: 0 }, leads1, "/progress/:subteamId/snapshot"], ["PUT", `/progress/s1/weeks/${week}`, { ...entry, version: 0 }, leads1, "/progress/:subteamId/weeks/:week"], ["PUT", `/progress/s2/weeks/${week}`, { ...entry, version: 0 }, ["lead2", ...staff], "/progress/:subteamId/weeks/:week"],
   // Administration
-  ["GET", "/roster", undefined, see], ["POST", "/roster/import", { apply: false, rows: [{ netid: "zz1", name: "Z" }] }, staff], ["PATCH", "/members/ann", { credits: 2 }, staff, "/members/:id"], ["PUT", "/flags/canvas", { enabled: true }, staff, "/flags/:key"],
+  ["GET", "/roster", undefined, see], ["POST", "/roster/import", { apply: false, rows: [{ netid: "zz1", name: "Z" }] }, staff], ["PATCH", "/members/ann", { credits: 2 }, staff, "/members/:id"], ["DELETE", "/members/ann", undefined, staff, "/members/:id"], ["PUT", "/flags/canvas", { enabled: true }, staff, "/flags/:key"],
   ["PATCH", "/semesters/sem", { name: "Test Term" }, staff, "/semesters/:id"], ["POST", "/semesters", { name: "n", startsOn: "2030-01-01", endsOn: "2030-05-01" }, staff], ["POST", "/subteams", { name: "Another" }, ["board"]], ["PUT", "/subteams/s2", { name: "Business" }, staff, "/subteams/:id"],
   ["GET", "/audit", undefined, see], ["GET", "/operations", undefined, see], ["GET", "/admins", undefined, staff], ["PUT", "/admins/stranger", { grant: false }, ["root"], "/admins/:netid"], ["GET", "/demo/people", undefined, "all"],
   ["GET", "/me", undefined, "all"], ["GET", "/dashboard", undefined, "all"], ["GET", "/notifications", undefined, "all"],

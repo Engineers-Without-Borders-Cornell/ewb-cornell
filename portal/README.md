@@ -174,7 +174,7 @@ npm run roster -- private/roster.csv --remote
 | `login_email` | Only if it isn't `<netid>@cornell.edu`. Use the address Google shows after sign-in |
 | `is_new`, `joined_on` | Meetings before `joined_on` don't count for that person |
 
-Importing never removes anyone. To remove someone, open them on the roster and turn off **Active**. That signs them out at once and keeps their records.
+Importing never removes anyone. When someone leaves, open them on the roster and turn off **Active**. That signs them out at once and keeps their records. For someone added by mistake, press **Remove from roster** instead. It only works while they have no attendance, work or other records.
 
 ## Backups and restoring
 

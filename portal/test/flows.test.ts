@@ -42,6 +42,17 @@ describe("sign-in", () => {
     const c = `ewb_session=${await startSession(env, { personId: "p_bob" }, now)}`;
     vi.setSystemTime(now + 15 * DAY); expect((await raw("GET", "/me", { headers: { cookie: c } })).status).toBe(401);
   });
+  it("removes someone added by mistake, but never anyone with records", async () => {
+    expect((await call("board", "POST", "/roster/import", { apply: true, rows: [{ netid: "oops1", name: "Oops" }] })).status).toBe(200);
+    const find = async () => (await call("board", "GET", "/roster")).body.find((m: { netid: string }) => m.netid === "oops1"), m = await find(), session = `ewb_session=${await startSession(env, { email: "oops1@cornell.edu" }, now)}`;
+    expect((await raw("GET", "/me", { headers: { cookie: session } })).status).toBe(200);
+    expect((await call("board", "DELETE", `/members/${m.id}`)).status).toBe(200); expect(await find()).toBeUndefined();
+    expect((await raw("GET", "/me", { headers: { cookie: session } })).status).toBe(401); expect((await db.select().from(t.people)).some((p) => p.netid === "oops1")).toBe(false);
+    await db.insert(t.checkinNotes).values({ id: "n_keep", memberId: "newbie", authorPersonId: "p_board", authorName: "board", body: "x", metOn: "2026-01-05" });
+    const refused = await call("board", "DELETE", "/members/newbie"); expect(refused.status).toBe(409); expect(JSON.stringify(refused.body)).toContain("Turn off Active");
+    expect((await call("board", "GET", "/roster")).body.find((x: { id: string }) => x.id === "newbie").roles).toHaveLength(1); await db.delete(t.checkinNotes).where(eq(t.checkinNotes.id, "n_keep"));
+    expect((await call("board", "DELETE", "/members/board")).status).toBe(403);
+  });
   it("keeps the local sign-in off any other address", async () => { const { app } = await import("../worker/index.ts"); const r = await app.fetch(new Request("https://portal.example.org/api/auth/dev", { method: "POST", headers: { origin: "https://portal.example.org", "x-ewb": "1", "content-type": "application/json" }, body: '{"personId":"p_root"}' }), env); expect(r.status).toBe(404); });
 });
 

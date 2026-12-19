@@ -224,6 +224,28 @@ export async function updateMember(c: Ctx, id: string, v: { subteamId?: string |
   ]);
 }
 
+/** For someone added by mistake. Anyone with records is kept: the database refuses, since those rows point at them. */
+export async function removeMember(c: Ctx, id: string) {
+  requireStaff(c); notInDemo(c);
+  const was = (await roster(c)).find((m) => m.id === id);
+  if (!was) throw notFound("That member");
+  if (id === c.user.memberId) throw forbidden("You can't remove yourself. Ask another E-Board member.");
+  const gone = sql`(select p.id from people p where p.netid = ${was.netid} and not exists (select 1 from members m where m.person_id = p.id) and not exists (select 1 from admin_grants a where a.person_id = p.id))`;
+  try {
+    await runAll(c.db, [
+      c.db.delete(t.notifications).where(eq(t.notifications.memberId, id)),
+      c.db.delete(t.memberRoles).where(eq(t.memberRoles.memberId, id)),
+      c.db.delete(t.members).where(eq(t.members.id, id)),
+      rawStmt(c.db, sql`delete from sessions where person_id in ${gone}`),
+      rawStmt(c.db, sql`delete from people where id in ${gone}`),
+      audit(c, { action: "member.remove", entityType: "member", entityId: id, before: { netid: was.netid, name: was.name, roles: was.roles.map((r) => r.role) } }),
+    ]);
+  } catch (e) {
+    if (/FOREIGN KEY/i.test(`${e} ${(e as Error).cause ?? ""}`)) throw conflict(`${was.name} already has attendance, work or other records, so they can't be removed. Turn off Active instead. That stops them signing in and keeps the records.`);
+    throw e;
+  }
+}
+
 /* ---------- Flags, admins, audit ---------- */
 
 export async function setFlag(c: Ctx, key: Flag, enabled: boolean) {
