@@ -6,7 +6,7 @@
   <title>Member Login · EWB Cornell</title>
   <link rel="canonical" href="https://ewbcornell.org/login/">
   <meta name="robots" content="noindex, follow">
-  <meta name="description" content="Sign-in for current members of Engineers Without Borders at Cornell. The member portal is in development.">
+  <meta name="description" content="Sign-in for current members of Engineers Without Borders at Cornell.">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@tabler/icons-webfont@3.6.0/dist/tabler-icons.min.css">
@@ -21,7 +21,9 @@
     .login-in { max-width: 30rem; }
     .login h1 { font-family: "Gambarino", "Iowan Old Style", Georgia, serif; font-weight: 400; font-size: clamp(2.75rem, 8vw, 4rem); line-height: 1; letter-spacing: -0.02em; color: var(--ink); }
     .login p { margin-top: 20px; font-size: 1.0625rem; line-height: 1.6; color: var(--muted); }
-    .login-btn { display: flex; align-items: center; justify-content: center; width: 100%; min-height: 52px; margin-top: 32px; padding: 0 20px; border: 1px solid var(--border-strong); border-radius: 10px; background: var(--bg-alt); color: var(--muted); font: inherit; font-weight: 500; cursor: not-allowed; }
+    .login-btn { display: flex; align-items: center; justify-content: center; gap: 10px; width: 100%; min-height: 52px; margin-top: 32px; padding: 0 20px; border-radius: 10px; background: var(--accent-solid); color: #fff !important; font: inherit; font-weight: 600; text-decoration: none !important; transition: background .18s ease !important; }
+    .login-btn .ti { font-size: 1.2em; }
+    @media (hover: hover) { .login-btn:hover { background: var(--accent-hover); } }
     .login .login-note { margin-top: 12px; font-size: 0.9375rem; }
     .login .login-more { margin-top: 40px; padding-top: 20px; border-top: 1px solid var(--border); font-size: 0.9375rem; }
     .login a { color: var(--accent-ink); text-decoration: underline; text-underline-offset: 4px; }
@@ -64,10 +66,9 @@
   <div class="container">
     <div class="login-in">
       <h1>Member login</h1>
-      <p>The member portal is in development. Once it opens, current members will sign in here to check in to meetings, hand in work and see where they stand.</p>
-      <!-- When the portal is live, replace this button with: <a class="login-btn" href="PORTAL ADDRESS">Sign in with Google</a> -->
-      <button type="button" class="login-btn" disabled aria-describedby="login-note">Sign in with your Cornell account</button>
-      <p class="login-note" id="login-note">Sign-in isn't open yet.</p>
+      <p>Current members sign in here to check in to meetings, hand in work and see where they stand.</p>
+      <a class="login-btn" href="https://ewb-portal.ewbcornell.workers.dev/"><i class="ti ti-lock" aria-hidden="true"></i>Sign in with your Cornell account</a>
+      <p class="login-note">Use your NetID@cornell.edu Google account. If it says you're not on the roster, ask the E-Board to add you.</p>
       <p class="login-more">Not a member? <a href="/apply/">See how to apply</a>. <a href="/privacy/">How the portal uses your information</a>.</p>
     </div>
   </div>
