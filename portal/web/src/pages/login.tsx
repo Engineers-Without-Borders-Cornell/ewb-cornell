@@ -18,7 +18,7 @@ export function Login({ held }: { held?: string }) {
   return <Frame>
     <h1>Member Login</h1>
     {held && <div className="mt-6"><Notice title={`Your spot at ${held} is held`}>You aren't checked in yet. Sign in before the meeting ends to finish.</Notice></div>}
-    <div className="mt-8"><Load q={q}>{(d) => d.dev
+    <div className="mt-6 sm:mt-8"><Load q={q}>{(d) => d.dev
       ? <div className="space-y-2">{d.dev.map((p) => <Button key={p.personId} className="w-full" busy={busy} onClick={() => enter("/auth/dev", { personId: p.personId })}>Continue as {p.name}</Button>)}<p className="text-xs text-muted">Local development sign-in. The live site only offers Google.</p></div>
       : <GoogleButton config={d} onToken={(credential) => enter("/auth/google", { credential })} onError={setErr} />}</Load></div>
     {busy && <p role="status" className="mt-4 flex items-center gap-2 text-sm text-muted"><IconLoader2 size={18} className="animate-spin" aria-hidden />Signing you in…</p>}
@@ -37,7 +37,7 @@ function GoogleButton({ config, onToken, onError }: { config: Config; onToken: (
     const start = () => {
       const g = window.google!.accounts.id, el = box.current; if (!el) return;
       g.initialize({ client_id: clientId, nonce, hd: "cornell.edu", ux_mode: "popup", callback: (r: { credential: string }) => token.current(r.credential) });
-      el.replaceChildren(); g.renderButton(el, { theme: "outline", size: "large", text: "continue_with", shape: "rectangular", logo_alignment: "center", width: Math.min(400, Math.floor(el.clientWidth)) });
+      el.replaceChildren(); g.renderButton(el, { theme: "filled_blue", size: "large", text: "continue_with", shape: "rectangular", logo_alignment: "center", width: Math.min(400, Math.floor(el.clientWidth)) });
     };
     if (window.google) return start();
     const s = document.createElement("script"); s.src = "https://accounts.google.com/gsi/client"; s.async = true; s.onload = start;
@@ -52,12 +52,12 @@ function NotOnRoster({ email }: { email: string }) {
     <Button kind="plain" className="mt-6 w-full" onClick={() => location.replace("/")}>Try again</Button></>;
 }
 
-/** The chapter photo beside the form, or above it on a phone. */
+/** The form beside the whole chapter photo, or under it on a phone. The photo is never cropped, so nobody is cut out of it. */
 function Frame({ children }: { children: React.ReactNode }) {
-  return <main className="flex min-h-dvh flex-col bg-page lg:grid lg:grid-cols-[minmax(0,1.7fr)_minmax(24rem,1fr)]">
-    <img src="/team.webp" alt="The EWB Cornell chapter together on the Duffield Hall stairs" width={1600} height={1066} fetchPriority="high" className="h-[38dvh] w-full bg-alt object-cover object-[50%_55%] lg:h-dvh" />
-    <div className="flex flex-1 px-6 py-10 sm:px-10"><div className="mx-auto w-full max-w-[22rem] lg:my-auto">
-      <a href="https://ewbcornell.org/login/" aria-label="Back to ewbcornell.org" className="mb-8 block w-fit"><img src="/logo.webp" alt="Engineers Without Borders, Cornell Chapter" width={360} height={216} className="h-20 w-auto sm:h-24" /></a>
-      {children}
-    </div></div></main>;
+  return <div className="mx-auto flex min-h-dvh w-full max-w-[80rem] flex-col px-5 py-6 sm:px-10 sm:py-8">
+    <header><a href="https://ewbcornell.org/login/" aria-label="Back to ewbcornell.org" className="block w-fit"><img src="/logo.webp" alt="Engineers Without Borders, Cornell Chapter" width={360} height={216} className="h-14 w-auto sm:h-16" /></a></header>
+    <main className="mx-auto grid w-full max-w-[34rem] flex-1 content-start gap-8 pt-8 pb-10 sm:content-center lg:max-w-none lg:grid-cols-[21rem_minmax(0,1fr)] lg:items-center lg:gap-20 lg:pt-0 lg:pb-16">
+      <div className="order-2 w-full lg:order-1">{children}</div>
+      <img src="/team.webp" alt="The EWB Cornell chapter together on the Duffield Hall stairs" width={1600} height={1067} fetchPriority="high" className="order-1 h-auto w-full rounded-xl bg-alt lg:order-2" />
+    </main></div>;
 }
