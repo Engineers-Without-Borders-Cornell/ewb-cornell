@@ -14,7 +14,7 @@ export interface GradeRow { member: { id: string; name: string; netid: string; s
 /** Loads every input in a fixed number of queries, then runs the shared formula per member. */
 async function compute(c: Ctx, who: SQL, final = false): Promise<GradeRow[]> {
   const ids = sql`select ${t.members.id} from ${t.members} where ${who}`;
-  const [members, dels, subs, surveys, done, refl, resp, talks, weekly, evals, tasks, snaps] = await c.db.batch([
+  const [members, dels, subs, surveys, done, refl, resp, talks, weekly, evals, tasks, snaps, asg] = await c.db.batch([
     c.db.select({ id: t.members.id, name: t.people.name, netid: t.people.netid, subteam: t.subteams.name, subteamId: t.members.subteamId, course: t.members.course, execTeamId: t.members.execTeamId, joinedOn: t.members.joinedOn,
       lead: sql<number>`exists (select 1 from member_roles r where r.member_id = ${t.members.id} and r.role = 'subteam_lead')` }).from(t.members).innerJoin(t.people, eq(t.people.id, t.members.personId)).leftJoin(t.subteams, eq(t.subteams.id, t.members.subteamId)).where(and(who, notAdvisor)).orderBy(t.people.name),
     c.db.select().from(t.deliverables).where(and(eq(t.deliverables.semesterId, c.semester.id), eq(t.deliverables.published, true))),
@@ -28,6 +28,7 @@ async function compute(c: Ctx, who: SQL, final = false): Promise<GradeRow[]> {
     c.db.select({ m: t.evaluations.memberId, score: t.evaluations.score }).from(t.evaluations).where(sql`${t.evaluations.memberId} in (${ids})`),
     c.db.select({ m: t.execTasks.memberId, total: sql<number>`count(*)`, done: sql<number>`sum(${t.execTasks.completedAt} is not null)` }).from(t.execTasks).where(sql`${t.execTasks.memberId} in (${ids}) and (${t.execTasks.completedAt} is not null or ${t.execTasks.dueAt} < ${c.now})`).groupBy(t.execTasks.memberId),
     c.db.select().from(t.gradeSnapshots).where(sql`${t.gradeSnapshots.memberId} in (${ids})`),
+    c.db.select({ d: t.deliverableAssignees.deliverableId, m: t.deliverableAssignees.memberId }).from(t.deliverableAssignees).where(sql`${t.deliverableAssignees.memberId} in (${ids})`),
   ]);
   const counts = await countsFor(c, who);
   const by = <T extends { m: string }>(rows: T[]) => { const o = new Map<string, T[]>(); for (const r of rows) { const l = o.get(r.m); if (l) l.push(r); else o.set(r.m, [r]); } return (id: string) => o.get(id) ?? []; };
@@ -39,7 +40,8 @@ async function compute(c: Ctx, who: SQL, final = false): Promise<GradeRow[]> {
       surveys: surveys.map((s) => ({ dueAt: s.dueAt, completedAt: doneOf(m.id).find((x) => x.surveyId === s.id)?.completedAt ?? null })),
       evaluation: evalOf(m.id)[0]?.score ?? null,
       reflections: refl.map((r) => ({ dueAt: r.dueAt, submittedAt: respOf(m.id).find((x) => x.r === r.id)?.at ?? null })),
-      deliverables: dels.filter((d) => (!d.subteamId || d.subteamId === m.subteamId) && d.dueAt >= Date.parse(joinedOn)).map((d) => { const s = mine.find((x) => x.d === d.id), submitted = !!s && s.status !== "draft"; return { points: d.points, isMajor: d.isMajor, dueAt: d.dueAt, submitted, score: s?.status === "reviewed" ? s.score : null, daysLate: submitted ? s.over ?? s.daysLate : 0 }; }),
+      // Work for named people counts only for them, wherever their main subteam is.
+      deliverables: dels.filter((d) => (d.audience === "people" ? asg.some((a) => a.d === d.id && a.m === m.id) : !d.subteamId || d.subteamId === m.subteamId) && d.dueAt >= Date.parse(joinedOn)).map((d) => { const s = mine.find((x) => x.d === d.id), submitted = !!s && s.status !== "draft"; return { points: d.points, isMajor: d.isMajor, dueAt: d.dueAt, submitted, score: s?.status === "reviewed" ? s.score : null, daysLate: submitted ? s.over ?? s.daysLate : 0 }; }),
       presentations: talksOf(m.id).map((x) => x.score), weekly: weekOf_(m.id).map((x) => x.score),
     };
     const snap = c.readOnly && !final ? snaps.find((s) => s.memberId === m.id)?.result : undefined;

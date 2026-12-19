@@ -299,3 +299,13 @@ Under **Work → Issues**, behind the `tickets` feature flag. Each subteam's lea
 - **Project tracker:** "Draft from issues" fills empty sections of the weekly entry from done, in-progress, blocked and planned issues.
 
 Data: migration `0003_tickets.sql` only adds tables. Tests: `test/tickets.test.ts` and the permission matrix.
+
+## Assigning work (deliverables)
+
+- **Assign work** (Work → Deliverables, or Manage) gives one or many tasks in one go: each to everyone, to a group (all nEWBs, all leads) or to any people, with its own steps. "Copy last week's tasks" starts from the week before. Shared options: due date (this Sunday, next Sunday or any time), whether it counts toward the grade, whether ticking it done is enough, whether an upload is required, and shared links (like the Drive folder).
+- **Handing in:** tick steps, write a note, add files or links, or just mark it done when allowed. "Save progress" keeps work without handing it in. For pairs and groups set to hand in together, one person hands in for everyone and each person is still reviewed on their own.
+- **Weekly plan** (`/work/plan`): last week, this week and next week for a subteam, who's on each task and who's handed in. **Carry over** copies unfinished work to the next week for only the people who hadn't finished. **Present** shows Last Week and This Week full screen, with no names of who's behind.
+- **Files:** PDFs, images, video, Office files, ZIP, AutoCAD (`.dwg`, `.dxf`), EPANET (`.inp`, `.net`, `.rpt`), CSV, text and Google Earth (`.kml`, `.kmz`), up to 100 MB; larger work goes in as a Google Drive link. A DWG needs a PDF plot or a DXF export beside it, since browsers can't draw a DWG.
+- **DXF drawings are drawn in the portal** (`web/src/lib/dxf.tsx`, using `dxf-parser`): lines, polylines with arcs, circles, arcs, ellipses, splines, text and blocks, with zoom and pan. Hatches and 3D are skipped; binary DXF and files over 40 MB fall back to a download. They show in meeting mode and behind "View drawing" wherever files are listed.
+- **Meeting mode** shows PDFs page by page, images, video, DXF drawings and Drive previews. Group work is shown once, under everyone's names. From the weekly plan's Present view, "Show what everyone handed in" opens meeting mode on last week's work and returns to the plan.
+- Work for named people counts toward only their grades, and only they get notified and reminded. Migration `0004_flexible_deliverables.sql` only adds columns and one table. Tests: `test/assign.test.ts`.

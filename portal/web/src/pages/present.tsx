@@ -1,12 +1,14 @@
-import { IconArrowLeft, IconArrowRight, IconArrowUp, IconAlertTriangle, IconList, IconMaximize, IconNotes, IconX } from "@tabler/icons-react";
+import { IconArrowLeft, IconArrowRight, IconArrowUp, IconList, IconMaximize, IconNotes, IconX } from "@tabler/icons-react";
 import qrcode from "qrcode-generator";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useNavigate, useParams } from "react-router";
+import { useNavigate, useParams, useSearchParams } from "react-router";
 import type { PDFDocumentProxy } from "pdfjs-dist";
 import workerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
-import { fmt } from "@shared/time.ts";
+import { addDays, fmt } from "@shared/time.ts";
 import { api, ApiError, useApi } from "../lib/api.ts";
 import type { Attachment, PresentItem } from "../lib/types.ts";
+import { isDxf } from "../lib/attach.tsx";
+import { DxfView } from "../lib/dxf.tsx";
 import { cx, Load, toast, useNow } from "../lib/ui.tsx";
 
 const full = () => { if (document.fullscreenElement) document.exitFullscreen(); else document.documentElement.requestFullscreen?.().catch(() => toast("This browser won't go full screen.", true)); };
@@ -16,7 +18,7 @@ const full = () => { if (document.fullscreenElement) document.exitFullscreen(); 
 interface Live { meeting: { id: string; title: string; startsAt: number; endsAt: number; location: string | null }; checkedIn: number; flagged: number; expected: number; opensAt: number; state: "open" | "closed" | "early"; token?: string; code?: string; nextInMs?: number }
 export function PresentSession() {
   const { id } = useParams(), go = useNavigate(), [d, setD] = useState<Live | null>(null), [err, setErr] = useState<ApiError | null>(null), last = useRef(0);
-  // Asks for a new code the moment the old one rotates, and refreshes the count in between.
+  // Asks for a new code the moment the old one rotates. The screen is projected, so it never shows who or how many have checked in: leads see that on the meeting page.
   useEffect(() => {
     let stop = false, timer = 0;
     const tick = async () => {
@@ -34,8 +36,8 @@ export function PresentSession() {
   return <div className="flex min-h-dvh flex-col bg-white p-4 sm:p-6"><header className="flex items-start justify-between gap-4"><div><h1 className="!text-2xl sm:!text-4xl">{d.meeting.title}</h1><p className="text-muted sm:text-xl">{fmt(d.meeting.startsAt)}{d.meeting.location ? `, ${d.meeting.location}` : ""}</p></div><div className="flex gap-1"><button className="rounded-lg p-2.5 hover:bg-page" aria-label="Full screen" onClick={full}><IconMaximize aria-hidden /></button><button className="rounded-lg p-2.5 hover:bg-page" aria-label="Close" onClick={() => go(`/lead/attendance/${d.meeting.id}`)}><IconX aria-hidden /></button></div></header>
     {err && <p role="alert" className="mt-3 rounded-lg bg-warn-soft px-4 py-2 font-medium text-warn">{stale ? "Lost the connection, so this code has expired. Trying again…" : "Connection hiccup. Trying again…"}</p>}
     <main className="grid flex-1 items-center gap-6 py-4 lg:grid-cols-[auto_1fr] lg:gap-14">{d.state === "open" && svg && !stale ? <div role="img" aria-label="QR code for check-in" className="mx-auto aspect-square w-[min(78dvh,90vw)] rounded-2xl border border-line p-2 lg:w-[min(76dvh,52vw)] [&>svg]:size-full" dangerouslySetInnerHTML={{ __html: svg }} /> : <div className="mx-auto grid aspect-square w-[min(60dvh,85vw)] place-items-center rounded-2xl border border-line bg-page p-8 text-center text-2xl font-semibold">{d.state === "early" ? `Check-in opens ${fmt(d.opensAt, { hour: "numeric", minute: "2-digit" })}` : d.state === "closed" ? "Check-in is closed" : "Reconnecting…"}</div>}
-      <div className="text-center lg:text-left"><p className="text-xl sm:text-3xl">{d.state === "open" ? "Scan with your phone's camera" : d.state === "closed" ? "Final count" : "Almost time"}</p><p className="mt-4 sm:mt-8" aria-live="polite"><span className="font-display text-7xl leading-none text-brand-ink sm:text-[9rem]">{d.checkedIn}</span> <span className="text-2xl sm:text-4xl">of {d.expected} checked in</span></p>
-        {d.state === "open" && d.code && !stale && <div className="mt-4 sm:mt-10"><p className="text-lg text-muted sm:text-2xl">Can't scan? Go to <b className="text-ink">{location.host}/checkin</b> and type</p><p className="mt-1 font-mono text-4xl font-semibold tracking-[0.2em] sm:text-6xl">{d.code}</p></div>}{d.flagged > 0 && <p className="mt-6 inline-flex items-center gap-2 text-sm text-muted"><IconAlertTriangle size={18} aria-hidden />{d.flagged} to review afterward</p>}</div></main></div>;
+      <div className="text-center lg:text-left"><p className="text-xl sm:text-3xl">{d.state === "open" ? "Scan with your phone's camera" : d.state === "closed" ? "Check-in is over" : "Almost time"}</p>
+        {d.state === "open" && d.code && !stale && <div className="mt-4 sm:mt-10"><p className="text-lg text-muted sm:text-2xl">Can't scan? Go to <b className="text-ink">{location.host}/checkin</b> and type</p><p className="mt-1 font-mono text-4xl font-semibold tracking-[0.2em] sm:text-6xl">{d.code}</p></div>}</div></main></div>;
 }
 
 /* ---------- Meeting mode ---------- */
@@ -47,10 +49,11 @@ function pdf(fileId: string) {
   if (!p) { p = import("pdfjs-dist").then((m) => { m.GlobalWorkerOptions.workerSrc = workerUrl; return m.getDocument({ url: `/api/files/${fileId}` }).promise; }); p.catch(() => docs.delete(fileId)); docs.set(fileId, p); }
   return p;
 }
-const kindOf = (a: Attachment | null) => !a ? "notes" : a.mime === "application/pdf" ? "pdf" : /^image\/(png|jpeg|gif|webp)/.test(a.mime ?? "") ? "image" : a.mime?.startsWith("video/") ? "video" : a.driveFileId ? "drive" : "other";
+const kindOf = (a: Attachment | null) => !a ? "notes" : isDxf(a) ? "dxf" : a.mime === "application/pdf" ? "pdf" : /^image\/(png|jpeg|gif|webp)/.test(a.mime ?? "") ? "image" : a.mime?.startsWith("video/") ? "video" : a.driveFileId ? "drive" : "other";
 interface Slide { item: PresentItem; att: Attachment | null }
 
-export const PresentWeek = () => { const { subteam, week } = useParams(); return <Presenter path={`/present/${subteam}/${week}`} order={`/present/${subteam}/order`} back="/work" />; };
+/** Opened from the weekly plan, closing goes back to it. */
+export const PresentWeek = () => { const { subteam, week } = useParams(), [q] = useSearchParams(), back = q.get("from") === "plan" ? `/work/plan?subteam=${subteam}&week=${addDays(week!, 7)}` : "/work"; return <Presenter path={`/present/${subteam}/${week}`} order={`/present/${subteam}/order`} back={back} />; };
 export const PresentOnboarding = () => { const { id } = useParams(); return <Presenter path={`/onboarding/projects/${id}/present`} back="/onboarding/team" />; };
 
 function Presenter({ path, order, back }: { path: string; order?: string; back: string }) {
@@ -76,6 +79,7 @@ function Presenter({ path, order, back }: { path: string; order?: string; back: 
 function View({ s, kind, page, onPages }: { s: Slide; kind: string; page: number; onPages: (n: number) => void }) {
   const a = s.att, src = a?.fileId ? `/api/files/${a.fileId}` : "";
   if (kind === "pdf") return <PdfPage id={a!.fileId!} page={page} onPages={onPages} />;
+  if (kind === "dxf") return <DxfView fileId={a!.fileId!} size={a!.size} dark className="size-full" />;
   if (kind === "image") return <img src={src} alt={a!.filename ?? "Submitted image"} className="size-full object-contain" />;
   if (kind === "video") return <video src={src} controls className="size-full" />;
   const open = a && <a href={a.fileId ? `${src}?download=1` : a.url!} target="_blank" rel="noreferrer" className="font-semibold underline">{a.fileId ? "Download it" : "Open it in a new tab"}</a>;

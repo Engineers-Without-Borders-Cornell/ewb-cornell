@@ -26,14 +26,20 @@ export const fileRoutes = new Hono<App>()
     } });
   });
 
-const deliverable = z.object({ subteamId: zId.nullable(), title: zReq(160), description: zText(5000), kind: z.enum(DELIVERABLE_KINDS), weekOf: zDay, dueAt: zMs, points: z.number().min(0).max(1000), isMajor: z.boolean(), uploadRequired: z.boolean(), published: z.boolean() });
+const deliverable = z.object({ subteamId: zId.nullable(), title: zReq(160), description: zText(5000), kind: z.enum(DELIVERABLE_KINDS), weekOf: zDay, dueAt: zMs, points: z.number().min(0).max(1000), isMajor: z.boolean(), uploadRequired: z.boolean(), published: z.boolean(),
+  assignees: z.array(zId).max(100).nullish(), checklist: z.array(zText(300)).max(30).optional(), allowDone: z.boolean().optional(), groupWork: z.boolean().optional(), resources: zAttach.optional() });
 
 export const workRoutes = new Hono<App>()
   .get("/deliverables", async (c) => c.json(await W.listDeliverables(c.var.ctx)))
   .post("/deliverables", async (c) => c.json(await W.saveDeliverable(c.var.ctx, null, await body(c, deliverable))))
+  .post("/deliverables/many", async (c) => c.json(await W.saveMany(c.var.ctx, (await body(c, z.object({ items: z.array(deliverable).min(1).max(40) }))).items)))
+  .get("/deliverables/people/:subteamId", async (c) => c.json(await W.assignable(c.var.ctx, c.req.param("subteamId"))))
+  .get("/deliverables/plan/:subteamId/:week", async (c) => c.json(await W.weekPlan(c.var.ctx, c.req.param("subteamId"), zDay.parse(c.req.param("week")))))
+  .post("/deliverables/:id/carry", async (c) => c.json(await W.carryOver(c.var.ctx, c.req.param("id"), await body(c, z.object({ weekOf: zDay, dueAt: zMs, memberIds: z.array(zId).max(100).optional() })))))
+  .delete("/deliverables/:id", async (c) => { await W.deleteDeliverable(c.var.ctx, c.req.param("id")); return c.json({ ok: true }); })
   .get("/deliverables/:id", async (c) => c.json(await W.deliverableDetail(c.var.ctx, c.req.param("id"))))
   .put("/deliverables/:id", async (c) => c.json(await W.saveDeliverable(c.var.ctx, c.req.param("id"), await body(c, deliverable))))
-  .put("/deliverables/:id/submission", async (c) => c.json(await W.saveSubmission(c.var.ctx, c.req.param("id"), await body(c, z.object({ notes: zText(10000), attachments: zAttach, submit: z.boolean() })))))
+  .put("/deliverables/:id/submission", async (c) => c.json(await W.saveSubmission(c.var.ctx, c.req.param("id"), await body(c, z.object({ notes: zText(10000), attachments: zAttach, submit: z.boolean(), checked: z.array(z.number().int().min(0).max(29)).max(30).optional(), done: z.boolean().optional() })))))
   .post("/submissions/:id/review", async (c) => { await W.reviewSubmission(c.var.ctx, c.req.param("id"), await body(c, z.object({ score: z.number().min(0).max(1000).nullable(), feedback: zText(10000), lateOverride: z.number().int().min(0).max(365).nullish(), overrideNote: zText(500).nullish(), reopen: z.boolean().optional() }))); return c.json({ ok: true }); })
   .get("/review", async (c) => c.json(await W.reviewQueue(c.var.ctx)))
   .get("/present/:subteamId/:week", async (c) => c.json(await W.presentWeek(c.var.ctx, c.req.param("subteamId"), zDay.parse(c.req.param("week")))))

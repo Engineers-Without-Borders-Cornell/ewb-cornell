@@ -122,6 +122,9 @@ const CASES: Case[] = [
   // Project tracker: each subteam's own
   ["GET", "/progress", undefined, anyLead], ["GET", "/progress/s1", undefined, read1, "/progress/:subteamId"], ["GET", "/progress/s2", undefined, ["lead2", "root"], "/progress/:subteamId"],
   ["PUT", "/progress/s1/snapshot", { ...snap, version: 0 }, leads1, "/progress/:subteamId/snapshot"], ["PUT", `/progress/s1/weeks/${week}`, { ...entry, version: 0 }, leads1, "/progress/:subteamId/weeks/:week"], ["PUT", `/progress/s2/weeks/${week}`, { ...entry, version: 0 }, ["lead2", "root"], "/progress/:subteamId/weeks/:week"],
+  // Assigning work
+  ["POST", "/deliverables/many", { items: [dl] }, leads1], ["GET", "/deliverables/people/s1", undefined, leads1, "/deliverables/people/:subteamId"], ["GET", `/deliverables/plan/s1/${week}`, undefined, read1, "/deliverables/plan/:subteamId/:week"],
+  ["POST", "/deliverables/d1/carry", { weekOf: week, dueAt: now, memberIds: ["ann"] }, leads1, "/deliverables/:id/carry"],
   // Issue tracker: read by s1 and its leads and advisors, changed by s1 (not advisors), set up by its leads
   ["GET", "/tickets", undefined, "all"], ["GET", "/tickets/search?q=Issue", undefined, "all"], ["GET", "/tickets/teams/s1", undefined, on1, "/tickets/teams/:sid"], ["GET", "/tickets/teams/s1/issues", undefined, on1, "/tickets/teams/:sid/issues"],
   ["POST", "/tickets/teams/s1/issues", { title: "t", description: "" }, work1, "/tickets/teams/:sid/issues"], ["PUT", "/tickets/teams/s1/settings", { key: "PM", enabled: true, replacesDeliverables: false, cycleWeeks: 1, cyclePoints: 10 }, leads1, "/tickets/teams/:sid/settings"],
@@ -145,7 +148,7 @@ const CASES: Case[] = [
 const ELSEWHERE = new Set(["GET /auth/config", "POST /auth/google", "POST /auth/dev", "POST /auth/logout", "POST /me/semester", "POST /demo", "POST /checkin/claim", "POST /checkin/confirm", "POST /ops/backup-report", "POST /uploads", "PUT /uploads/:id/parts/:n",
   "PUT /deliverables/:id/submission", "POST /excuses", "POST /excuses/:id/withdraw", "PUT /meetings/:id/makeup", "PUT /onboarding/groups/:id/updates/:week", "PUT /checklist-items/:id", "PUT /reflections/:id/response", "PUT /canvas/assignments/:id/self-report", "POST /notifications/read", "POST /semesters/:id/activate", "DELETE /tasks/:id",
   // Issue tracker: removals that only work once, the Linear import (it calls Linear), and the signed webhooks. All in tickets.test.ts.
-  "DELETE /tickets/teams/:sid/labels/:id", "DELETE /tickets/comments/:id", "DELETE /tickets/relations/:id", "DELETE /tickets/links/:id", "POST /tickets/teams/:sid/import/linear", "POST /hooks/linear/:sid", "POST /hooks/github/:sid"]);
+  "DELETE /deliverables/:id", "DELETE /tickets/teams/:sid/labels/:id", "DELETE /tickets/comments/:id", "DELETE /tickets/relations/:id", "DELETE /tickets/links/:id", "POST /tickets/teams/:sid/import/linear", "POST /hooks/linear/:sid", "POST /hooks/github/:sid"]);
 
 describe("permission matrix", () => {
   for (const [method, path, data, allowed] of CASES) it(`${method} ${path} ${allowed === "all" ? "" : `(${allowed.join(", ")})`}`, async () => {

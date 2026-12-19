@@ -41,6 +41,12 @@ describe("deliverables", () => {
     expect(classifyLink("https://github.com/a/b/pull/1")?.kind).toBe("github"); expect(classifyLink("https://linear.app/x/issue/1")?.kind).toBe("linear"); expect(classifyLink("https://drive.google.com.evil.com/file/d/1AbCdEfGhIjKlMn")?.kind).toBe("link");
     expect(classifyLink("javascript:alert(1)")).toBeNull(); expect(classifyLink("http://x.com")).toBeNull();
   });
+  it("lets a DXF be shown on its own, and a DWG with a PDF or a DXF", () => {
+    const f = (...n: string[]) => n.map((filename) => ({ filename }));
+    expect(finalizeProblem(f("site.dxf"), 0, false, false)).toBeNull(); expect(finalizeProblem(f("site.dwg", "site.dxf"), 0, false, false)).toBeNull(); expect(finalizeProblem(f("site.dwg"), 0, false, false)).toContain("DXF");
+    const b = (s: string) => new TextEncoder().encode(s);
+    expect(signatureMatches("net.inp", b("[TITLE]\nBSC water network"))).toBe(true); expect(signatureMatches("net.inp", new Uint8Array([77, 90, 0, 3]))).toBe(false); expect(signatureMatches("map.kmz", b("PK\u0003\u0004"))).toBe(true);
+  });
   it("checks what a file really is", () => { const b = (s: string) => new TextEncoder().encode(s); expect(signatureMatches("a.pdf", b("%PDF-1.7"))).toBe(true); expect(signatureMatches("a.pdf", b("<html>"))).toBe(false); expect(signatureMatches("a.dwg", b("AC1032"))).toBe(true); expect(signatureMatches("a.svg", b("<svg"))).toBe(false); });
 });
 it("balances groups by subteam and size", () => {

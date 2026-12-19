@@ -113,7 +113,7 @@ export const files = sqliteTable("files", {
   status: text().$type<"uploading" | "ready" | "deleted">().notNull(), createdAt: at().notNull(),
 }, (t) => [index("files_owner").on(t.ownerPersonId), index("files_status").on(t.status, t.createdAt), index("files_semester").on(t.semesterId)]);
 
-export type AttachTo = "submission" | "group_update" | "checklist" | "phase" | "canvas" | "ticket";
+export type AttachTo = "submission" | "group_update" | "checklist" | "phase" | "canvas" | "ticket" | "deliverable";
 export const attachments = sqliteTable("attachments", {
   id: id(), entityType: text().$type<AttachTo>().notNull(), entityId: text().notNull(),
   kind: text().$type<"file" | "drive" | "linear" | "github" | "link">().notNull(),
@@ -126,13 +126,26 @@ export const deliverables = sqliteTable("deliverables", {
   title: text().notNull(), description: text().notNull().default(""), kind: text().$type<"weekly" | "midterm" | "final" | "presentation" | "other">().notNull(),
   weekOf: text().notNull(), dueAt: at().notNull(), points: real().notNull(), isMajor: bool().notNull().default(false),
   uploadRequired: bool().notNull().default(false), published: bool().notNull().default(true),
+  /** "people" means only the members in deliverable_assignees, like "Abby & Ethan: finish the drawings". */
+  audience: text().$type<"subteam" | "people">().notNull().default("subteam"),
+  /** Steps under the task. Members tick them off as they go. */
+  checklist: text({ mode: "json" }).$type<string[]>().notNull().default(sql`'[]'`),
+  /** Can be handed in by ticking it done, with no file, link or note. */
+  allowDone: bool().notNull().default(false),
+  /** One person hands in for everyone assigned. */
+  groupWork: bool().notNull().default(false),
+  carriedFrom: text(), createdBy: text(),
 }, (t) => [index("deliverables_due").on(t.semesterId, t.dueAt), index("deliverables_subteam").on(t.subteamId, t.weekOf)]);
+export const deliverableAssignees = sqliteTable("deliverable_assignees", {
+  deliverableId: text().notNull().references(() => deliverables.id), memberId: text().notNull().references(() => members.id),
+}, (t) => [primaryKey({ columns: [t.deliverableId, t.memberId] }), index("deliverable_assignees_member").on(t.memberId)]);
 
 export const submissions = sqliteTable("submissions", {
   id: id(), deliverableId: text().notNull().references(() => deliverables.id), memberId: text().notNull().references(() => members.id),
   notes: text().notNull().default(""), status: text().$type<"draft" | "submitted" | "reviewed">().notNull().default("draft"),
   submittedAt: at(), daysLate: integer().notNull().default(0), lateOverride: integer(), overrideNote: text(),
   score: real(), feedback: text(), reviewedBy: text(), reviewedAt: at(), presentOrder: integer(),
+  checked: text({ mode: "json" }).$type<number[]>().notNull().default(sql`'[]'`), submittedBy: text(),
 }, (t) => [uniqueIndex("submission_once").on(t.deliverableId, t.memberId), index("submission_member").on(t.memberId), index("submission_status").on(t.deliverableId, t.status)]);
 
 /* ---------- Member development ---------- */

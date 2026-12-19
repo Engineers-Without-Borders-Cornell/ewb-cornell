@@ -167,8 +167,8 @@ function ListView({ list, group, onNew }: { list: Issue[]; group: Grouping; onNe
   const flip = (s: Set<string>, id: string) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; };
   useKeys((e) => {
     const k = e.key;
-    if (k === "j" || k === "ArrowDown") { setAt((x) => Math.min(x + 1, flat.length - 1)); return true; }
-    if (k === "k" || k === "ArrowUp") { setAt((x) => Math.max(x - 1, 0)); return true; }
+    if (k === "j" || k === "ArrowDown") { byKey.current = true; setAt((x) => Math.min(x + 1, flat.length - 1)); return true; }
+    if (k === "k" || k === "ArrowUp") { byKey.current = true; setAt((x) => Math.max(x - 1, 0)); return true; }
     if ((k === "Enter" || k === "o") && focus) { nav(`/issue/${focus.identifier}`); return true; }
     if (k === "x" && focus) { setSel((s) => flip(s, focus.id)); return true; }
     if (k === "Escape" && sel.size) { setSel(new Set()); return true; }
@@ -181,7 +181,9 @@ function ListView({ list, group, onNew }: { list: Issue[]; group: Grouping; onNe
     if (kind) { setPick(kind); return true; }
     return false;
   });
-  useEffect(() => { document.querySelector(`[data-row="${focus?.id}"]`)?.scrollIntoView({ block: "nearest" }); }, [focus?.id]);
+  // Only follows the keyboard. Scrolling on load or on a tap would make the page jump.
+  const byKey = useRef(false);
+  useEffect(() => { if (byKey.current) document.querySelector(`[data-row="${focus?.id}"]`)?.scrollIntoView({ block: "nearest" }); byKey.current = false; }, [focus?.id]);
   if (!list.length) return <Empty>No issues match. {b.canWork && <button className="link" onClick={onNew}>Create one</button>}</Empty>;
   return <div>
     {sel.size > 0 && <div className="sticky top-20 z-10 mb-3 flex flex-wrap items-center gap-2 rounded-lg bg-ink px-4 py-2 text-sm text-white"><span className="mr-2">{sel.size} selected</span>{(["state", "priority", "assignee", "labels", "estimate"] as PickKind[]).map((k) => <button key={k} className="min-h-9 rounded px-2 hover:bg-white/15" onClick={() => setPick(k)}>{PICK_LABEL[k]}</button>)}<button className="min-h-9 rounded px-2 hover:bg-white/15" onClick={() => { void bulk([...sel], { archived: true }); setSel(new Set()); }}>Archive</button><button className="ml-auto min-h-9 rounded px-2 hover:bg-white/15" onClick={() => setSel(new Set())}>Clear</button></div>}
@@ -193,7 +195,7 @@ function ListView({ list, group, onNew }: { list: Issue[]; group: Grouping; onNe
 function Row({ i, on, selected, onSelect, onFocus }: { i: Issue; on: boolean; selected: boolean; onSelect: () => void; onFocus: () => void }) {
   const { b } = useTeam(), st = b.states.find((s) => s.id === i.stateId), who = b.members.find((m) => m.id === i.assigneeMemberId)?.name ?? i.externalAssignee, proj = b.projects.find((p) => p.id === i.projectId);
   const late = !!i.dueDate && i.dueDate < today() && !["completed", "canceled"].includes(i.stateType);
-  return <li data-row={i.id} onMouseEnter={onFocus} className={cx("group flex min-h-11 items-center gap-2.5 border-b border-line px-2 text-sm sm:gap-3", on && "bg-alt", selected && "bg-brand-soft")}>
+  return <li data-row={i.id} onPointerEnter={(e) => { if (e.pointerType === "mouse") onFocus(); }} className={cx("group flex min-h-11 items-center gap-2.5 border-b border-line px-2 text-sm sm:gap-3", on && "bg-alt", selected && "bg-brand-soft")}>
     {b.canWork && <input type="checkbox" aria-label={`Select ${i.identifier}`} className={cx("size-4 accent-brand-ink", !selected && "sm:opacity-0 sm:group-hover:opacity-100 sm:focus:opacity-100")} checked={selected} onChange={onSelect} />}
     <span title={PRIORITY[i.priority]}><PriorityIcon p={i.priority} /></span><span className="hidden w-16 shrink-0 tabular-nums text-muted sm:inline">{i.identifier}</span>
     {st && <span title={st.name}><StateIcon type={st.type} color={st.color} /></span>}
@@ -278,7 +280,7 @@ function QuickPick({ kind, ids, onClose }: { kind: PickKind; ids: string[]; onCl
     void bulk(ids, { [field]: v }); onClose();
   };
   return <Dialog title={`${PICK_LABEL[kind]}${ids.length > 1 ? ` for ${ids.length} issues` : first ? ` for ${first.identifier}` : ""}`} onClose={onClose}>
-    <input autoFocus data-autofocus className="input mb-2" aria-label="Filter options" placeholder="Type to filter, Enter to choose" value={q} onChange={(e) => { setQ(e.target.value); setAt(0); }} onKeyDown={(e) => { if (e.key === "ArrowDown") { e.preventDefault(); setAt((x) => Math.min(x + 1, shown.length - 1)); } if (e.key === "ArrowUp") { e.preventDefault(); setAt((x) => Math.max(x - 1, 0)); } if (e.key === "Enter" && shown[at]) { e.preventDefault(); choose(shown[at]!); } }} />
+    <input data-autofocus className="input mb-2" aria-label="Filter options" placeholder="Type to filter, Enter to choose" value={q} onChange={(e) => { setQ(e.target.value); setAt(0); }} onKeyDown={(e) => { if (e.key === "ArrowDown") { e.preventDefault(); setAt((x) => Math.min(x + 1, shown.length - 1)); } if (e.key === "ArrowUp") { e.preventDefault(); setAt((x) => Math.max(x - 1, 0)); } if (e.key === "Enter" && shown[at]) { e.preventDefault(); choose(shown[at]!); } }} />
     <ul className="max-h-72 overflow-y-auto">{shown.map((o, n) => <li key={String(o.v)}><button onMouseEnter={() => setAt(n)} onClick={() => choose(o)} className={cx("flex min-h-11 w-full items-center gap-2.5 rounded-lg px-3 text-left text-sm", n === at && "bg-alt")}>{o.icon}{o.label}{o.on && <span className="ml-auto text-xs text-muted">on</span>}</button></li>)}</ul></Dialog>;
 }
 
@@ -312,7 +314,7 @@ export function NewIssue({ onClose, preset = {} }: { onClose: () => void; preset
   const tpl = (id: string) => { const x = b.templates.find((t) => t.id === id); if (x) set({ ...v, title: v.title || x.title, description: v.description || x.description, priority: x.priority, estimate: x.estimate, labelIds: x.labelIds }); };
   return <Dialog wide title={preset.parentId ? "New sub-issue" : `New ${team.key} issue`} onClose={onClose}><form className="space-y-4" onSubmit={(e) => { e.preventDefault(); submit(); }} onKeyDown={(e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); submit(); } }}>
     {b.templates.length > 0 && <Field label="Template">{(p) => <Select {...p} value="" onChange={tpl} options={[["", "No template"], ...b.templates.map((t) => [t.id, t.name] as const)]} />}</Field>}
-    <Field label="Title">{(p) => <input {...p} autoFocus data-autofocus required maxLength={300} className="input text-lg" placeholder="Issue title" value={v.title} onChange={(e) => set({ ...v, title: e.target.value })} />}</Field>
+    <Field label="Title">{(p) => <input {...p} data-autofocus required maxLength={300} className="input text-lg" placeholder="Issue title" value={v.title} onChange={(e) => set({ ...v, title: e.target.value })} />}</Field>
     <Field label="Description" hint="Links and issue IDs become links.">{(p) => <textarea {...p} rows={5} maxLength={50000} className="input field-sizing-content min-h-28" value={v.description} onChange={(e) => set({ ...v, description: e.target.value })} />}</Field>
     <Props v={v} set={(x) => set({ ...v, ...x })} />
     {!b.canRun && !v.stateId && <p className="text-sm text-muted">It goes to Triage until a lead accepts it.</p>}
@@ -366,7 +368,7 @@ function IssueBody({ d }: { d: Detail }) {
         {d.canWork ? <textarea aria-label="Title" rows={1} maxLength={300} className="field-sizing-content w-full resize-none rounded-lg bg-transparent font-display text-[2rem] leading-tight outline-none focus-visible:bg-white" value={title} onChange={(e) => setTitle(e.target.value)} onBlur={() => { if (title.trim() && title !== i.title) patch.mutate({ title: title.trim() }); }} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); (e.target as HTMLTextAreaElement).blur(); } }} />
           : <h1 className="text-[2rem]">{i.title}</h1>}
         {desc === null ? <div>{i.description ? <RichText text={i.description} keyName={i.key} /> : <p className="text-muted">No description.</p>}{d.canWork && <Button small kind="quiet" className="mt-2" onClick={() => setDesc(i.description)}>Edit description</Button>}</div>
-          : <div><textarea autoFocus data-autofocus aria-label="Description" rows={8} maxLength={50000} className="input field-sizing-content min-h-40" value={desc} onChange={(e) => setDesc(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) saveDesc(); }} /><Actions><Button kind="plain" onClick={() => setDesc(null)}>Cancel</Button><Button busy={patch.isPending} onClick={saveDesc}>Save</Button></Actions></div>}
+          : <div><textarea data-autofocus aria-label="Description" rows={8} maxLength={50000} className="input field-sizing-content min-h-40" value={desc} onChange={(e) => setDesc(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) saveDesc(); }} /><Actions><Button kind="plain" onClick={() => setDesc(null)}>Cancel</Button><Button busy={patch.isPending} onClick={saveDesc}>Save</Button></Actions></div>}
         <Card title="Sub-issues" actions={d.canWork && <Button small kind="plain" onClick={() => setSub(true)}><IconPlus size={16} aria-hidden />Add sub-issue</Button>}>{d.children.length ? <><Bar value={Math.round((d.children.filter((c) => c.stateType === "completed").length / d.children.length) * 100)} label="Sub-issues done" /><ul className="mt-2">{d.children.map((c) => <IssueLine key={c.id} i={c} />)}</ul></> : <p className="text-sm text-muted">None yet. Break bigger work into sub-issues.</p>}</Card>
         <Relations d={d} />
         <Card title="Pull requests and links"><Links d={d} /></Card>
@@ -451,7 +453,7 @@ function PaletteDialog({ team, onClose }: { team?: TeamSummary; onClose: () => v
   const rows = [...hits.map((i) => ({ label: `${i.identifier} ${i.title}`, go: () => nav(`/issue/${i.identifier}`), i, stay: false })), ...cmds.map((c) => ({ ...c, i: null as Issue | null }))];
   const run = (n: number) => { const r = rows[n]; if (!r) return; r.go(); if (!r.stay) onClose(); };
   if (creating && ctx) return <NewIssue onClose={onClose} />;
-  return <Dialog title="Search and commands" onClose={onClose}><input autoFocus data-autofocus className="input mb-2" role="combobox" aria-expanded aria-controls="palette-list" aria-activedescendant={rows.length ? `pal-${at}` : undefined} aria-label="Search issues or type a command" placeholder="Search issues or type a command" value={q} onChange={(e) => { setQ(e.target.value); setAt(0); }}
+  return <Dialog title="Search and commands" onClose={onClose}><input data-autofocus className="input mb-2" role="combobox" aria-expanded aria-controls="palette-list" aria-activedescendant={rows.length ? `pal-${at}` : undefined} aria-label="Search issues or type a command" placeholder="Search issues or type a command" value={q} onChange={(e) => { setQ(e.target.value); setAt(0); }}
     onKeyDown={(e) => { if (e.key === "ArrowDown") { e.preventDefault(); setAt((x) => Math.min(x + 1, rows.length - 1)); } else if (e.key === "ArrowUp") { e.preventDefault(); setAt((x) => Math.max(x - 1, 0)); } else if (e.key === "Enter") { e.preventDefault(); run(at); } }} />
     <ul id="palette-list" role="listbox" aria-label="Results" className="max-h-96 overflow-y-auto">{rows.map((r, n) => <li key={r.label + n} id={`pal-${n}`} role="option" aria-selected={n === at}><button tabIndex={-1} onMouseEnter={() => setAt(n)} onClick={() => run(n)} className={cx("flex min-h-11 w-full items-center gap-2.5 rounded-lg px-3 text-left text-sm", n === at && "bg-alt")}>{r.i ? <StateIcon type={r.i.stateType} color={stateColor(r.i.stateType)} /> : <span aria-hidden className="w-4 text-center text-muted">›</span>}<span className="truncate">{r.label}</span></button></li>)}
       {!rows.length && <li className="px-3 py-4 text-sm text-muted">{dq.length < 2 ? "Type at least two letters." : "Nothing matches."}</li>}</ul></Dialog>;

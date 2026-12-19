@@ -69,7 +69,8 @@ export const Select = ({ value, onChange, options, ...p }: { value: string; onCh
 
 export function Dialog({ title, onClose, children, wide }: { title: string; onClose: () => void; children: ReactNode; wide?: boolean }) {
   const ref = useRef<HTMLDialogElement>(null), id = useId();
-  useEffect(() => { const d = ref.current!; if (!d.open) d.showModal(); d.querySelector<HTMLElement>("[data-autofocus]")?.focus(); return () => d.close(); }, []);
+  useEffect(() => { const d = ref.current!; if (!d.open) d.showModal(); // Only with a mouse: on a phone, focusing a field opens the keyboard and shoves the sheet around.
+    if (matchMedia("(pointer: fine)").matches) d.querySelector<HTMLElement>("[data-autofocus]")?.focus(); else (document.activeElement as HTMLElement | null)?.blur(); return () => d.close(); }, []);
   return <dialog ref={ref} aria-labelledby={id} onCancel={(e) => { e.preventDefault(); onClose(); }} className={cx("sheet mx-auto mb-0 mt-auto max-h-[92dvh] w-full overflow-auto overscroll-contain rounded-t-2xl bg-white p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] text-ink sm:my-auto sm:rounded-2xl sm:p-7", wide ? "max-w-none sm:max-w-3xl" : "max-w-none sm:max-w-lg")}>
     <div className="mb-5 flex items-start justify-between gap-3"><h2 id={id} className="pt-1">{title}</h2><button aria-label="Close" className="-mr-2 -mt-1 grid size-11 shrink-0 place-items-center rounded-lg text-muted hover:bg-alt" onClick={onClose}><IconX size={20} aria-hidden /></button></div>{children}</dialog>;
 }

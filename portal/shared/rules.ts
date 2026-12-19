@@ -42,7 +42,8 @@ export const daysLate = (submittedAt: number, dueAt: number) => submittedAt <= d
 export const ext = (name: string) => name.toLowerCase().match(/\.([a-z0-9]+)$/)?.[1] ?? "";
 export function finalizeProblem(files: { filename: string }[], links: number, hasNotes: boolean, uploadRequired: boolean): string | null {
   const exts = files.map((f) => ext(f.filename));
-  if (exts.some((e) => e === "dwg" || e === "dxf") && !exts.includes("pdf")) return "Add a PDF plot alongside your DWG or DXF file.";
+  // Browsers can't draw a DWG, so it needs something that can be shown: a PDF plot, or a DXF export, which the portal draws.
+  if (exts.includes("dwg") && !exts.includes("pdf") && !exts.includes("dxf")) return "Add a PDF plot or a DXF export alongside your DWG file, so it can be shown.";
   if (uploadRequired && files.length === 0) return "This deliverable needs an uploaded file. A link alone isn't enough.";
   if (files.length + links === 0 && !hasNotes) return "Add a file, a link or a note first.";
   return null;
