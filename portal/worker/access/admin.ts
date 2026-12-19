@@ -18,7 +18,7 @@ function notInDemo(c: Ctx) { if (c.user.demo) throw forbidden("That would change
 export async function listSemesters(c: Ctx) {
   const rows = await c.db.select({ id: t.semesters.id, name: t.semesters.name, startsOn: t.semesters.startsOn, endsOn: t.semesters.endsOn, status: t.semesters.status, isDemo: t.semesters.isDemo })
     .from(t.semesters).orderBy(desc(t.semesters.startsOn));
-  if (isStaff(c.user) || c.user.isAdvisor) return rows;
+  if (isStaff(c.user)) return rows;
   const mine = await c.db.select({ s: t.members.semesterId }).from(t.members).where(eq(t.members.personId, c.user.personId));
   return rows.filter((r) => mine.some((m) => m.s === r.id));
 }
@@ -61,11 +61,8 @@ export async function activateSemester(c: Ctx, id: string) {
   if (!target || target.isDemo) throw notFound("That semester");
   if (target.status === "active") return;
   if (target.status === "archived") requireAdmin(c);
-  if (!c.user.isAdmin) {
-    const [me] = await c.db.select({ id: t.members.id }).from(t.members).innerJoin(t.memberRoles, and(eq(t.memberRoles.memberId, t.members.id), eq(t.memberRoles.role, "eboard")))
-      .where(and(eq(t.members.semesterId, id), eq(t.members.personId, c.user.personId), eq(t.members.active, true)));
-    if (!me) throw conflict("Import the new roster with yourself on it as E-Board first, or you would be locked out.");
-  }
+  const [anyone] = await c.db.select({ id: t.members.id }).from(t.members).where(and(eq(t.members.semesterId, id), eq(t.members.active, true))).limit(1);
+  if (!anyone) throw conflict("Import the new roster first. Until then, only admins could sign in.");
   const snaps: Stmt[] = [];
   if (current) {
     const grades = await allGrades({ ...c, semester: current }, true);
@@ -108,11 +105,11 @@ export async function saveSubteam(c: Ctx, id: string | null, v: { name: string; 
 export async function roster(c: Ctx) {
   requireSeesAll(c);
   const rows = await c.db.select({
-    id: t.members.id, netid: t.people.netid, name: t.people.name, loginEmail: t.people.loginEmail, subteamId: t.members.subteamId, execTeamId: t.members.execTeamId,
+    id: t.members.id, netid: t.people.netid, name: t.people.name, loginEmail: t.people.loginEmail, subteamId: t.members.subteamId, alsoOn: sql<string>`(select json_group_array(x.subteam_id) from member_subteams x where x.member_id = ${t.members.id})`, execTeamId: t.members.execTeamId,
     course: t.members.course, credits: t.members.credits, title: t.members.title, isNew: t.members.isNew, joinedOn: t.members.joinedOn, active: t.members.active,
     roles: sql<string>`(select json_group_array(json_object('role', r.role, 'scopeId', r.scope_id)) from member_roles r where r.member_id = ${t.members.id})`,
   }).from(t.members).innerJoin(t.people, eq(t.people.id, t.members.personId)).where(eq(t.members.semesterId, c.semester.id)).orderBy(t.people.name);
-  return rows.map((r) => ({ ...r, roles: JSON.parse(r.roles) as { role: Role; scopeId: string }[] }));
+  return rows.map((r) => ({ ...r, alsoOn: JSON.parse(r.alsoOn) as string[], roles: JSON.parse(r.roles) as { role: Role; scopeId: string }[] }));
 }
 
 export interface RosterRow { netid: string; name: string; subteam?: string; roles?: string; credits?: string; exec_team?: string; login_email?: string; course?: string; is_new?: string; joined_on?: string; title?: string }
@@ -124,8 +121,9 @@ export async function importRoster(c: Ctx, rows: RosterRow[], apply: boolean) {
   const [{ subteams, execTeams }, current, people] = await Promise.all([listTeams(c), roster(c), c.db.select().from(t.people)]);
   const find = <T extends { name: string; slug: string }>(list: T[], name: string) => list.find((x) => x.slug === slugify(name) || x.slug.startsWith(`${slugify(name)}-`));
   const seen = new Set<string>(), plan: Planned[] = [];
-  const out: { id: string; personId: string; netid: string; name: string; email: string; sub: string | null; exec: string | null; course: string; credits: number | null; isNew: number; joined: string; title: string | null; roles: { role: Role; scopeId: string }[] }[] = [];
+  const out: { id: string; personId: string; netid: string; name: string; email: string; sub: string | null; also: string[]; exec: string | null; course: string; credits: number | null; isNew: number; joined: string; title: string | null; roles: { role: Role; scopeId: string }[] }[] = [];
 
+  const teamNames = (ids: string[]) => subteams.filter((s) => ids.includes(s.id)).map((s) => s.name).join(", ");
   for (const r of rows) {
     const errors: string[] = [], details: string[] = [];
     const netid = r.netid.trim().toLowerCase().replace(/@cornell\.edu$/, "");
@@ -133,8 +131,8 @@ export async function importRoster(c: Ctx, rows: RosterRow[], apply: boolean) {
     if (seen.has(netid)) errors.push("appears twice in the file");
     seen.add(netid);
     if (!r.name.trim()) errors.push("name is missing");
-    const sub = r.subteam?.trim() ? find(subteams, r.subteam) : null, exec = r.exec_team?.trim() ? find(execTeams, r.exec_team) : null;
-    if (r.subteam?.trim() && !sub) errors.push(`no subteam called "${r.subteam}"`);
+    const asked = (r.subteam ?? "").split(/[;|]/).map((x) => x.trim()).filter(Boolean), subs = asked.map((x) => find(subteams, x)), sub = subs[0] ?? null, also = [...new Set(subs.slice(1).flatMap((x) => (x && x.id !== sub?.id ? [x.id] : [])))], exec = r.exec_team?.trim() ? find(execTeams, r.exec_team) : null;
+    asked.forEach((x, i) => { if (!subs[i]) errors.push(`no subteam called "${x}"`); });
     if (r.exec_team?.trim() && !exec) errors.push(`no executive team called "${r.exec_team}"`);
     const was = current.find((m) => m.netid === netid), person = people.find((p) => p.netid === netid);
     const course = r.course?.trim() || was?.course || "3400";
@@ -146,33 +144,37 @@ export async function importRoster(c: Ctx, rows: RosterRow[], apply: boolean) {
     if (people.some((p) => p.loginEmail === email && p.netid !== netid)) errors.push(`${email} already belongs to someone else`);
 
     let roles: { role: Role; scopeId: string }[] = [];
-    const names = (r.roles ?? "").split(/[;|,]/).map((x) => slugify(x).replaceAll("-", "_")).filter(Boolean);
+    // nEWB is kept as a mark on the person rather than a role row, so one place decides who sees Onboarding.
+    const listed = (r.roles ?? "").split(/[;|,]/).map((x) => slugify(x).replaceAll("-", "_")).filter(Boolean), newb = listed.some((x) => x === "newb" || x === "newbie");
+    const names = listed.filter((x) => x !== "newb" && x !== "newbie");
     if (names.length === 0 && was) roles = was.roles;
     else for (const n of new Set(names.length ? names : ["member"])) {
       const role = ({ lead: "subteam_lead", e_board: "eboard" } as Record<string, string>)[n] ?? n;
       if (!(ROLES as readonly string[]).includes(role)) { errors.push(`unknown role "${n}"`); continue; }
       if (role === "subteam_lead" && !sub) errors.push("a subteam lead needs a subteam");
       if (role === "exec_lead" && !exec) errors.push("an exec lead needs an exec team");
-      roles.push({ role: role as Role, scopeId: role === "subteam_lead" ? sub?.id ?? "" : role === "exec_lead" ? exec?.id ?? "" : "" });
+      if (role === "subteam_lead") { for (const s of [...(sub ? [sub.id] : []), ...(was?.roles.filter((x) => x.role === "subteam_lead" && also.includes(x.scopeId)).map((x) => x.scopeId) ?? [])]) roles.push({ role, scopeId: s }); continue; }
+      roles.push({ role: role as Role, scopeId: role === "exec_lead" ? exec?.id ?? "" : "" });
     }
     const key = (x: typeof roles) => x.map((y) => `${y.role}:${y.scopeId}`).sort().join();
-    if (was && was.id === c.user.memberId && !c.user.isAdmin && key(roles) !== key(was.roles)) { roles = was.roles; details.push("your own roles stay as they are; ask another E-Board member"); }
+    if (was && was.id === c.user.memberId && !c.user.isAdmin && key(roles) !== key(was.roles)) { roles = was.roles; details.push("your own roles stay as they are; ask another admin"); }
 
     const credits = r.credits?.trim() ? Number(r.credits) : was?.credits ?? null;
     if (credits != null && !(credits >= 0 && credits <= 6)) errors.push("credits must be a number from 0 to 6");
-    const isNew = r.is_new?.trim() ? /^(1|y|yes|true)$/i.test(r.is_new.trim()) : was?.isNew ?? false;
+    const isNew = newb || (r.is_new?.trim() ? /^(1|y|yes|true)$/i.test(r.is_new.trim()) : was?.isNew ?? false);
     const title = r.title?.trim() || was?.title || null;
     if (was) {
       const diff = (label: string, a: unknown, b: unknown) => { if ((a ?? "") !== (b ?? "")) details.push(`${label}: ${String(a ?? "none") || "none"} → ${String(b ?? "none") || "none"}`); };
       diff("name", was.name, r.name.trim());
       diff("subteam", subteams.find((s) => s.id === was.subteamId)?.name, sub?.name);
+      diff("also on", teamNames(was.alsoOn), teamNames(also));
       diff("exec team", execTeams.find((s) => s.id === was.execTeamId)?.name, exec?.name);
       diff("roles", was.roles.map((x) => x.role).sort().join(" "), roles.map((x) => x.role).sort().join(" "));
-      diff("credits", was.credits, credits); diff("course", was.course, course); diff("login email", was.loginEmail, email);
+      diff("nEWB", was.isNew ? "yes" : "no", isNew ? "yes" : "no"); diff("credits", was.credits, credits); diff("course", was.course, course); diff("login email", was.loginEmail, email);
       if (!was.active) details.push("reactivated");
     }
     plan.push({ netid, name: r.name.trim(), change: was ? (details.length ? "update" : "same") : "add", details, errors });
-    out.push({ id: was?.id ?? newId(c.now), personId: person?.id ?? newId(c.now), netid, name: r.name.trim(), email, sub: sub?.id ?? null, exec: exec?.id ?? null, course, credits, isNew: isNew ? 1 : 0, joined, title, roles });
+    out.push({ id: was?.id ?? newId(c.now), personId: person?.id ?? newId(c.now), netid, name: r.name.trim(), email, sub: sub?.id ?? null, also, exec: exec?.id ?? null, course, credits, isNew: isNew ? 1 : 0, joined, title, roles });
   }
   const missing = current.filter((m) => m.active && !seen.has(m.netid)).map((m) => ({ id: m.id, netid: m.netid, name: m.name }));
   const errors = plan.filter((p) => p.errors.length).length;
@@ -186,6 +188,8 @@ export async function importRoster(c: Ctx, rows: RosterRow[], apply: boolean) {
       rawStmt(c.db, sql`insert into members (id, semester_id, person_id, subteam_id, exec_team_id, course, credits, title, is_new, joined_on, active)
         select ${g("id")}, ${c.semester.id}, ${g("personId")}, ${g("sub")}, ${g("exec")}, ${g("course")}, ${g("credits")}, ${g("title")}, ${g("isNew")}, ${g("joined")}, 1 from json_each(${j}) where true
         on conflict (semester_id, person_id) do update set subteam_id=excluded.subteam_id, exec_team_id=excluded.exec_team_id, course=excluded.course, credits=excluded.credits, title=excluded.title, is_new=excluded.is_new, joined_on=excluded.joined_on, active=1`),
+      rawStmt(c.db, sql`delete from member_subteams where member_id in (select json_extract(value,'$.id') from json_each(${j}))`),
+      rawStmt(c.db, sql`insert into member_subteams (member_id, subteam_id) select distinct json_extract(m.value,'$.id'), s.value from json_each(${j}) m, json_each(m.value,'$.also') s where true`),
       rawStmt(c.db, sql`delete from member_roles where member_id in (select json_extract(value,'$.id') from json_each(${j}))`),
       rawStmt(c.db, sql`insert into member_roles (member_id, role, scope_id) select distinct json_extract(m.value,'$.id'), json_extract(r.value,'$.role'), json_extract(r.value,'$.scopeId') from json_each(${j}) m, json_each(m.value,'$.roles') r where true`),
       audit(c, { action: "roster.import", entityType: "semester", entityId: c.semester.id, after: plan.filter((p) => p.change !== "same").map((p) => ({ netid: p.netid, change: p.change, details: p.details })) }),
@@ -194,15 +198,18 @@ export async function importRoster(c: Ctx, rows: RosterRow[], apply: boolean) {
   return { plan, missing, errors };
 }
 
-export async function updateMember(c: Ctx, id: string, v: { subteamId?: string | null; execTeamId?: string | null; course?: (typeof COURSES)[number]; credits?: number | null; title?: string | null; isNew?: boolean; joinedOn?: string; active?: boolean; loginEmail?: string; roles?: { role: Role; scopeId: string }[] }) {
+export async function updateMember(c: Ctx, id: string, v: { subteamId?: string | null; alsoOn?: string[]; execTeamId?: string | null; course?: (typeof COURSES)[number]; credits?: number | null; title?: string | null; isNew?: boolean; joinedOn?: string; active?: boolean; loginEmail?: string; roles?: { role: Role; scopeId: string }[] }) {
   requireStaff(c);
   const was = (await roster(c)).find((m) => m.id === id);
   if (!was) throw notFound("That member");
-  const { roles, loginEmail, ...fields } = v;
+  const { roles, loginEmail, alsoOn, ...fields } = v;
   const { subteams, execTeams } = await listTeams(c);
   if (fields.subteamId && !subteams.some((s) => s.id === fields.subteamId)) throw bad("That subteam isn't in this semester.");
+  if (alsoOn?.some((x) => !subteams.some((s) => s.id === x))) throw bad("That subteam isn't in this semester.");
+  const main = fields.subteamId === undefined ? was.subteamId : fields.subteamId, extra = [...new Set(alsoOn ?? was.alsoOn)].filter((x) => x !== main);
+  if (!main && extra.length) throw bad("Pick a main subteam first.");
   if (fields.execTeamId && !execTeams.some((s) => s.id === fields.execTeamId)) throw bad("That executive team isn't in this semester.");
-  if (id === c.user.memberId && (roles || fields.active === false)) throw forbidden("You can't change your own roles. Ask another E-Board member.");
+  if (id === c.user.memberId && (roles || fields.active === false)) throw forbidden("You can't change your own roles. Ask another admin.");
   for (const r of roles ?? []) {
     if (r.role === "subteam_lead" && !subteams.some((s) => s.id === r.scopeId)) throw bad("Pick a subteam for the lead role.");
     if (r.role === "exec_lead" && !execTeams.some((s) => s.id === r.scopeId)) throw bad("Pick an executive team for the exec lead role.");
@@ -215,6 +222,8 @@ export async function updateMember(c: Ctx, id: string, v: { subteamId?: string |
   const before = Object.fromEntries(Object.keys(v).map((k) => [k, (was as Record<string, unknown>)[k]]));
   await runAll(c.db, [
     Object.keys(fields).length > 0 && c.db.update(t.members).set(fields).where(eq(t.members.id, id)),
+    c.db.delete(t.memberSubteams).where(eq(t.memberSubteams.memberId, id)),
+    ...extra.map((subteamId) => c.db.insert(t.memberSubteams).values({ memberId: id, subteamId })),
     !!loginEmail && c.db.update(t.people).set({ loginEmail }).where(eq(t.people.netid, was.netid)),
     // Signing out happens at once: the next request finds no active membership and no live session.
     fields.active === false && rawStmt(c.db, sql`update sessions set revoked_at = ${c.now} where revoked_at is null and person_id = (select person_id from members where id = ${id})`),
@@ -229,11 +238,12 @@ export async function removeMember(c: Ctx, id: string) {
   requireStaff(c); notInDemo(c);
   const was = (await roster(c)).find((m) => m.id === id);
   if (!was) throw notFound("That member");
-  if (id === c.user.memberId) throw forbidden("You can't remove yourself. Ask another E-Board member.");
+  if (id === c.user.memberId) throw forbidden("You can't remove yourself. Ask another admin.");
   const gone = sql`(select p.id from people p where p.netid = ${was.netid} and not exists (select 1 from members m where m.person_id = p.id) and not exists (select 1 from admin_grants a where a.person_id = p.id))`;
   try {
     await runAll(c.db, [
       c.db.delete(t.notifications).where(eq(t.notifications.memberId, id)),
+      c.db.delete(t.memberSubteams).where(eq(t.memberSubteams.memberId, id)),
       c.db.delete(t.memberRoles).where(eq(t.memberRoles.memberId, id)),
       c.db.delete(t.members).where(eq(t.members.id, id)),
       rawStmt(c.db, sql`delete from sessions where person_id in ${gone}`),
@@ -256,7 +266,7 @@ export async function setFlag(c: Ctx, key: Flag, enabled: boolean) {
     audit(c, { action: "flag.set", entityType: "flag", entityId: key, before: { enabled: c.flags[key] }, after: { enabled } }),
   ]);
 }
-export const listAdmins = async (c: Ctx) => { requireStaff(c); return c.db.select({ personId: t.people.id, name: t.people.name, netid: t.people.netid }).from(t.adminGrants).innerJoin(t.people, eq(t.people.id, t.adminGrants.personId)); };
+export const listAdmins = async (c: Ctx) => { requireStaff(c); return c.db.select({ personId: t.people.id, name: t.people.name, netid: t.people.netid }).from(t.adminGrants).innerJoin(t.people, eq(t.people.id, t.adminGrants.personId)).where(sql`${t.people.loginEmail} not like '%@demo.invalid'`); };
 export async function setAdmin(c: Ctx, netid: string, grant: boolean) {
   requireAdmin(c);
   const [p] = await c.db.select().from(t.people).where(eq(t.people.netid, netid));
@@ -279,7 +289,7 @@ export async function readAudit(c: Ctx, q: { before?: number; action?: string; s
 export async function demoPeople(c: Ctx) {
   if (!c.user.canDemo) throw forbidden("Demo mode is for E-Board and admins.");
   return c.db.select({ id: t.members.id, name: t.people.name, title: t.members.title, subteam: t.subteams.name, course: t.members.course,
-    roles: sql<string>`(select group_concat(r.role, ' ') from member_roles r where r.member_id = ${t.members.id})` })
+    roles: sql<string>`(select group_concat(r.role, ' ') from member_roles r where r.member_id = ${t.members.id})`, isNew: t.members.isNew, isAdmin: sql<number>`exists (select 1 from admin_grants a where a.person_id = ${t.members.personId})` })
     .from(t.members).innerJoin(t.people, eq(t.people.id, t.members.personId)).innerJoin(t.semesters, and(eq(t.semesters.id, t.members.semesterId), eq(t.semesters.isDemo, true)))
     .leftJoin(t.subteams, eq(t.subteams.id, t.members.subteamId)).orderBy(t.people.name);
 }

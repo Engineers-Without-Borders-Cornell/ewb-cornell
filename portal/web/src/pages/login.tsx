@@ -52,7 +52,7 @@ const GoogleLogo = () => <svg aria-hidden viewBox="0 0 48 48" width={20} height=
 
 function NotOnRoster({ email }: { email: string }) {
   return <><h1 className="text-[2rem] sm:text-[2.25rem]">Ask your E-Board to add you</h1>
-    <p className="mt-3 text-muted">{email ? <><b className="text-ink">{email}</b> isn't</> : "You aren't"} on this semester's roster yet. Message anyone on E-Board with your NetID, then sign in again.</p>
+    <p className="mt-3 text-muted">{email ? <><b className="text-ink">{email}</b> isn't</> : "You aren't"} on this semester's roster yet. Message anyone on E-Board with your NetID so a portal admin can add you, then sign in again.</p>
     <Button kind="plain" className="mt-6 w-full" onClick={() => location.replace("/")}>Try again</Button></>;
 }
 

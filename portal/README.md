@@ -118,7 +118,7 @@ Run that **once only**. It creates an empty Spring 2027 and the Fall 2026 demo. 
 npm run admin -- abc123 "Your Name" --remote
 ```
 
-Sign in to the portal, open **Roster**, and import the roster CSV. After that, set yourself to E-Board on the roster and add a second admin, so one person leaving can't lock everyone out.
+Sign in to the portal, open **Roster**, and import the roster CSV. After that, add a second admin at the bottom of that page, so one person leaving can't lock everyone out.
 
 Check the semester's dates and the G-Body calendar in **Semester settings** and **Meetings** before the first meeting. Run through a check-in with two or three phones before relying on it with sixty.
 
@@ -145,15 +145,28 @@ To change the database, edit `worker/db/schema.ts`, run `npm run db:generate`, r
 
 1. **Semester settings → New semester.** It copies teams, rules and what's turned on from the semester you're viewing. You're switched to the new one, which members can't see yet.
 2. Check the rules against the new syllabus: absence limits, points and the percentage for an S. All of them are editable there.
-3. **Roster → Import a CSV.** You see every change before anything is saved. Include yourself as E-Board.
+3. **Roster → Import a CSV.** You see every change before anything is saved. A semester can't go live with an empty roster.
 4. Add the G-Body dates in **Meetings**, skipping breaks. Subteam leads add their own.
 5. Press **Make it live**. The old semester's final standings are saved and it becomes read-only. Anyone not on the new roster can no longer sign in.
 
 ### Project tracker and GBody slides
 
-Subteam leads fill in **Manage > Project tracker** each week, due Saturday at 11:59 PM New York time. Every lead can read every subteam's entries; only a subteam's own leads and E-Board can change them. **Subteam Slide Generator for GBody** turns an entry into a PowerPoint slide. The slide is made in the browser, and a template someone chooses never leaves their computer.
+Subteam leads fill in **Manage > Project tracker** each week, due Saturday at 11:59 PM New York time. A subteam's tracker is open to its own leads and the E-Board members on it. **Subteam Slide Generator for GBody** turns an entry into a PowerPoint slide. The slide is made in the browser, and a template someone chooses never leaves their computer.
 
 `public/ewb-template.pptx` is the EWB Cornell Template cut down to its title layout. To change the look, edit that layout in PowerPoint and save over the file. It's public, so keep anything private out of it.
+
+### Who sees what
+
+| Who | What they can open |
+| --- | --- |
+| Portal admins | Everything, including the roster, settings and every subteam |
+| E-Board | G-Body and lead meetings, make-up forms and onboarding, plus the subteams and exec team they're on. They can give tasks to any exec team |
+| Subteam leads | The subteams they lead, and onboarding. They can give tasks on their subteam and on the exec team they're on |
+| Advisors | The subteams they're on, read only |
+| nEWBs | Their own records and subteams, and Onboarding |
+| Members | Their own records and subteams |
+
+An admin sets all of this on **Roster**. Someone can be on several subteams: they get the same access to each, but only the main one counts toward attendance limits and grades. Subteam tasks can be marked done by the person who has them. Exec team tasks count toward participation, so whoever assigned one, or the team's lead, marks it done. The rules are in `worker/access/context.ts`, and `test/permissions.test.ts` checks every route against them.
 
 ### The roster file
 
@@ -167,8 +180,8 @@ npm run roster -- private/roster.csv --remote
 | Column | Notes |
 |---|---|
 | `netid`, `name` | Required |
-| `subteam` | Must match a subteam's name |
-| `roles` | `member`, `subteam_lead`, `exec_lead`, `eboard`, `advisor`. Separate several with `;` |
+| `subteam` | Must match a subteam's name. For someone on several, separate them with `;`. The first is their main one |
+| `roles` | `member`, `newb`, `subteam_lead`, `exec_lead`, `eboard`, `advisor`. Separate several with `;` |
 | `credits`, `exec_team`, `title` | Optional |
 | `course` | `3400`, `1400` or `none`. 1400 members are graded on attendance and deliverables only |
 | `login_email` | Only if it isn't `<netid>@cornell.edu`. Use the address Google shows after sign-in |

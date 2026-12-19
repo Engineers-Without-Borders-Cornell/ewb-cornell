@@ -18,7 +18,7 @@ const PEOPLE: Record<string, [string | null, string | null, [Role, string?][], P
   lead1: ["s1", "x1", [["member"], ["subteam_lead", "s1"]]], lead1b: ["s1", "x2", [["member"], ["subteam_lead", "s1"]]], lead2: ["s2", "x2", [["member"], ["subteam_lead", "s2"]]],
   exec1: ["s2", "x1", [["member"], ["exec_lead", "x1"]]],
   board: ["s1", "x1", [["member"], ["eboard"]]], board2: ["s2", "x2", [["member"], ["eboard"]]],
-  advisor: [null, null, [["advisor"]], { course: "none" }], newbie: ["s1", null, [["member"]], { course: "1400", isNew: true }],
+  advisor: ["s1", null, [["advisor"]], { course: "none" }], newbie: ["s1", null, [["member"]], { course: "1400", isNew: true }],
 };
 export const now = Date.now();
 export const meetingRow = (id: string, o: Partial<typeof t.meetings.$inferInsert> = {}) => ({ id, semesterId: "sem", kind: "gbody" as const, title: id, startsAt: now - 5 * MIN, endsAt: now + HOUR, ...o });

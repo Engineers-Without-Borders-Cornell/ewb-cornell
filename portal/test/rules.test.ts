@@ -13,7 +13,7 @@ describe("absence limits", () => {
   });
 });
 describe("excuses", () => {
-  const lead = { memberId: "l", isEboard: false, leadOf: ["s1"], execLeadOf: [] }, board = { memberId: "b", isEboard: true, leadOf: [], execLeadOf: [] }, ex = { memberId: "x", isEboard: false, leadOf: [], execLeadOf: ["x1"] };
+  const lead = { memberId: "l", isAdmin: false, isEboard: false, leadOf: ["s1"], execLeadOf: [] }, board = { memberId: "b", isAdmin: false, isEboard: true, leadOf: [], execLeadOf: [] }, ex = { memberId: "x", isAdmin: false, isEboard: false, leadOf: [], execLeadOf: ["x1"] };
   const m = (kind: "gbody" | "subteam" | "lead" | "exec", s: string | null = null, x: string | null = null) => ({ kind, subteamId: s, execTeamId: x });
   it("routes each meeting type to the right approver", () => {
     expect(canDecide(lead, m("subteam", "s1"), "a")).toBe(true); expect(canDecide(lead, m("subteam", "s2"), "a")).toBe(false); expect(canDecide(lead, m("gbody"), "a")).toBe(false); expect(canDecide(lead, m("lead"), "a")).toBe(false);

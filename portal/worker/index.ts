@@ -5,7 +5,7 @@ import { z } from "zod";
 import { DAY } from "../shared/time.ts";
 import type { Flag } from "../shared/enums.ts";
 import { readSession } from "./access/auth.ts";
-import { requireFlag } from "./access/context.ts";
+import { requireFlag, requireOnboarding } from "./access/context.ts";
 import { recordBackup, tick } from "./access/jobs.ts";
 import type { Env } from "./env.ts";
 import { hmac } from "./lib/crypto.ts";
@@ -69,10 +69,12 @@ const MODULES: [Flag, string[]][] = [
   ["attendance", ["meetings", "sessions", "checkin", "attendance", "excuses", "makeups"]],
   ["deliverables", ["deliverables", "submissions", "review", "present", "exports/week-manifest"]],
   ["onboarding", ["onboarding", "checklists", "checklist-items"]],
-  ["development", ["development", "reflections", "notes", "exec", "tasks"]],
+  ["development", ["development", "reflections", "notes", "tasks"]],
   ["canvas", ["canvas"]],
 ];
 for (const [flag, paths] of MODULES) for (const p of paths) app.use(`/${p}/*`, async (c, next) => { requireFlag(c.var.ctx, flag); await next(); });
+/** Onboarding is closed to everyone but nEWBs, leads, E-Board, advisors and admins. */
+for (const p of MODULES.find(([f]) => f === "onboarding")![1]) app.use(`/${p}/*`, async (c, next) => { requireOnboarding(c.var.ctx); await next(); });
 for (const r of [sessionRoutes, adminRoutes, fileRoutes, attendanceRoutes, workRoutes, onboardingRoutes, developmentRoutes, gradeRoutes, canvasRoutes, progressRoutes]) app.route("/", r);
 
 export { app };

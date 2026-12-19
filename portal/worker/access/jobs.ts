@@ -11,7 +11,8 @@ import { cleanupFiles } from "./files.ts";
 
 type Sem = typeof t.semesters.$inferSelect;
 const eligible = (s: Sem) => sql`m.semester_id = ${s.id} and m.active = 1 and not exists (select 1 from member_roles r where r.member_id = m.id and r.role = 'advisor')`;
-const eboardOf = (s: Sem) => sql`m.semester_id = ${s.id} and m.active = 1 and exists (select 1 from member_roles r where r.member_id = m.id and r.role = 'eboard')`;
+/** These notices cover every subteam, so only admins get them. */
+const adminsOf = (s: Sem) => sql`m.semester_id = ${s.id} and m.active = 1 and exists (select 1 from admin_grants a where a.person_id = m.person_id)`;
 
 /** Claims a run. False if this job already ran for that key, so overlapping or repeated triggers are harmless. */
 async function once(db: Db, job: string, runKey: string, now: number) {
@@ -24,10 +25,11 @@ async function reminders(db: Db, s: Sem, now: number) {
   const soon = sql`between ${now} and ${now + DAY}`;
   const when = (col: string) => sql.raw(`${col}`);
   await runAll(db, [
-    notifyFrom(db, now, sql`select m.id, 'deadline', 'Due within a day: ' || d.title, '/work/' || d.id, 'due:' || d.id || ':' || d.due_at from deliverables d join members m on (d.subteam_id is null or d.subteam_id = m.subteam_id) where d.semester_id = ${s.id} and d.published = 1 and ${when("d.due_at")} ${soon} and ${eligible(s)} and not exists (select 1 from submissions x where x.deliverable_id = d.id and x.member_id = m.id and x.status <> 'draft')`),
+    notifyFrom(db, now, sql`select m.id, 'deadline', 'Due within a day: ' || d.title, '/work/' || d.id, 'due:' || d.id || ':' || d.due_at from deliverables d join members m on (d.subteam_id is null or d.subteam_id = m.subteam_id or exists (select 1 from member_subteams x where x.member_id = m.id and x.subteam_id = d.subteam_id)) where d.semester_id = ${s.id} and d.published = 1 and ${when("d.due_at")} ${soon} and ${eligible(s)} and not exists (select 1 from submissions x where x.deliverable_id = d.id and x.member_id = m.id and x.status <> 'draft')`),
     notifyFrom(db, now, sql`select m.id, 'deadline', 'Due within a day: ' || d.title, '/development', 'due:' || d.id || ':' || d.due_at from reflections d join members m on m.semester_id = d.semester_id where ${when("d.due_at")} ${soon} and m.course <> '1400' and ${eligible(s)} and not exists (select 1 from reflection_responses x where x.reflection_id = d.id and x.member_id = m.id)`),
     notifyFrom(db, now, sql`select m.id, 'deadline', 'Survey due within a day: ' || d.title, '/grades', 'due:' || d.id || ':' || d.due_at from surveys d join members m on m.semester_id = d.semester_id where ${when("d.due_at")} ${soon} and m.course <> '1400' and ${eligible(s)} and not exists (select 1 from survey_statuses x where x.survey_id = d.id and x.member_id = m.id)`),
     notifyFrom(db, now, sql`select m.id, 'deadline', 'On Canvas, due within a day: ' || d.name, '/canvas', 'due:' || d.id || ':' || d.due_at from canvas_assignments d join members m on m.semester_id = d.semester_id where ${when("d.due_at")} ${soon} and m.course = '3400' and ${eligible(s)} and not exists (select 1 from canvas_statuses x where x.assignment_id = d.id and x.member_id = m.id and (x.self_reported_at is not null or x.confirmed_at is not null))`),
+    ...["subteam_tasks", "exec_tasks"].map((T) => notifyFrom(db, now, sql`select m.id, 'deadline', 'Task due within a day: ' || d.title, '/tasks', 'due:' || d.id || ':' || d.due_at from ${sql.raw(T)} d join members m on m.id = d.member_id where d.completed_at is null and ${when("d.due_at")} ${soon} and ${eligible(s)}`)),
   ]);
 }
 
@@ -39,16 +41,16 @@ async function digest(env: Env, db: Db, s: Sem, now: number) {
     (select count(*) from excuses e join meetings g on g.id = e.meeting_id where g.semester_id = ${s.id} and e.status = 'pending') excuses,
     (select count(*) from makeup_forms e join meetings g on g.id = e.meeting_id where g.semester_id = ${s.id} and e.decision = 'pending') makeups`);
   const line = `${r!.risk} at risk on attendance, ${r!.excuses} excuses and ${r!.makeups} make-up forms waiting`;
-  await runAll(db, [notifyFrom(db, now, sql`select m.id, 'digest', ${`Weekly digest: ${line}`}, '/admin/at-risk', ${`digest:${weekOf(etDate(now))}`} from members m where ${eboardOf(s)}`)]);
+  await runAll(db, [notifyFrom(db, now, sql`select m.id, 'digest', ${`Weekly digest: ${line}`}, '/admin/at-risk', ${`digest:${weekOf(etDate(now))}`} from members m where ${adminsOf(s)}`)]);
   if (s.settings.notifications.email || s.settings.notifications.slack) {
-    const to = await db.all<{ e: string }>(sql`select p.login_email e from members m join people p on p.id = m.person_id where ${eboardOf(s)}`);
+    const to = await db.all<{ e: string }>(sql`select p.login_email e from members m join people p on p.id = m.person_id where ${adminsOf(s)}`);
     await broadcast(env, s.settings, { to: to.map((x) => x.e), subject: "EWB Portal weekly digest", text: `${line}. Sign in to the portal for names and details.` });
   }
 }
 
 async function warnOps(db: Db, s: Sem, now: number) {
   const [last] = await db.select().from(t.jobRuns).where(and(eq(t.jobRuns.job, "backup"), eq(t.jobRuns.ok, true))).orderBy(desc(t.jobRuns.at)).limit(1);
-  const tell = (title: string, key: string) => runAll(db, [notifyFrom(db, now, sql`select m.id, 'ops', ${title}, '/admin/operations', ${key} from members m where ${eboardOf(s)}`)]);
+  const tell = (title: string, key: string) => runAll(db, [notifyFrom(db, now, sql`select m.id, 'ops', ${title}, '/admin/operations', ${key} from members m where ${adminsOf(s)}`)]);
   // Weekly backups get 10 days. Monthly ones say so in their report.
   const every = Number(last?.detail?.everyDays ?? 7);
   if ((last?.at ?? Date.parse(s.startsOn)) < now - (every + 3) * DAY) await tell(last ? `No backup has succeeded since ${fmt(last.at, { month: "short", day: "numeric" })}.` : "No backup has run yet.", `backup:${weekOf(etDate(now))}`);

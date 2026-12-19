@@ -6,7 +6,7 @@ import { DAY } from "../../shared/time.ts";
 import { demoPeople, listSemesters, listTeams } from "../access/admin.ts";
 import { claimScan } from "../access/attendance.ts";
 import { devPeople, endSession, rateLimit, setSessionView, startSession, verifyGoogle } from "../access/auth.ts";
-import { isLead, isStaff, seesAll } from "../access/context.ts";
+import { canOnboard, execAssign, isBoard, isLead, isStaff, oversees, readOf, runsOnboarding, seesAll } from "../access/context.ts";
 import { type App, body, type C, forbidden, notFound, zId } from "../lib/http.ts";
 
 export const SESSION = "ewb_session", PASS = "ewb_pass", DEVICE = "ewb_device";
@@ -50,7 +50,7 @@ export const sessionRoutes = new Hono<App>()
     const x = c.var.ctx, u = x.user;
     const [semesters, teams] = await Promise.all([listSemesters(x), listTeams(x)]);
     return c.json({
-      user: { name: u.name, netid: u.netid, memberId: u.memberId, subteamId: u.subteamId, execTeamId: u.execTeamId, title: u.title, isAdmin: u.isAdmin, isStaff: isStaff(u), isAdvisor: u.isAdvisor, seesAll: seesAll(u), isLead: isLead(u), leadOf: u.leadOf, execLeadOf: u.execLeadOf, demo: u.demo, canDemo: u.canDemo, realName: u.realName },
+      user: { name: u.name, netid: u.netid, memberId: u.memberId, subteamId: u.subteamId, subteamIds: u.subteamIds, execTeamId: u.execTeamId, title: u.title, isAdmin: u.isAdmin, isStaff: isStaff(u), isBoard: isBoard(u), oversees: oversees(u), isNew: u.isNew, canOnboard: canOnboard(u), runsOnboarding: runsOnboarding(u), execAssign: isBoard(u) ? teams.execTeams.map((x) => x.id) : execAssign(u), readOf: readOf(u), isAdvisor: u.isAdvisor, seesAll: seesAll(u), isLead: isLead(u), leadOf: u.leadOf, execLeadOf: u.execLeadOf, demo: u.demo, canDemo: u.canDemo, realName: u.realName },
       semester: { id: x.semester.id, name: x.semester.name, startsOn: x.semester.startsOn, endsOn: x.semester.endsOn, status: x.semester.status, isDemo: x.semester.isDemo, settings: x.semester.settings },
       readOnly: x.readOnly, flags: x.flags, flagLabels: FLAGS, semesters, ...teams, now: x.now,
     });

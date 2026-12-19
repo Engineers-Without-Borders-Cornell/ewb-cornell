@@ -6,7 +6,7 @@ import * as t from "../db/schema.ts";
 import { newId } from "../lib/crypto.ts";
 import { bad, forbidden, notFound } from "../lib/http.ts";
 import { countsFor, emptyKinds } from "./attendance.ts";
-import { audit, canManageMember, type Ctx, getMember, isLead, requireFlag, requireMember, requireStaff, seesAll } from "./context.ts";
+import { audit, canManageMember, type Ctx, getMember, oversees, requireFlag, requireMember, requireStaff } from "./context.ts";
 import { managedBy, notAdvisor } from "./scope.ts";
 
 export interface GradeRow { member: { id: string; name: string; netid: string; subteam: string | null; subteamId: string | null; course: "3400" | "1400" | "none"; isLead: boolean; execTeamId: string | null }; grade: GradeResult; weekly: { weekOf: string; score: number }[]; evaluation: number | null }
@@ -52,7 +52,7 @@ export const allGrades = (c: Ctx, final = false) => compute(c, and(eq(t.members.
 
 export async function gradebook(c: Ctx) {
   requireFlag(c, "gradebook");
-  if (!seesAll(c.user) && !isLead(c.user)) throw forbidden("Only leads and E-Board can open the gradebook.");
+  if (!oversees(c.user)) throw forbidden("Only leads and E-Board can open the gradebook.");
   const rows = await compute(c, managedBy(c));
   return { rows: rows.map((r) => ({ ...r, canScore: canManageMember(c.user, r.member) })), settings: c.semester.settings.grading };
 }
@@ -80,7 +80,7 @@ export async function setWeekly(c: Ctx, v: { memberId: string; weekOf: string; s
     audit(c, { action: "score.weekly", entityType: "weekly_score", entityId: week, subject: v.memberId, before: was ? { score: was.score } : null, after: { score: v.score }, note: v.note }),
   ]);
 }
-/** Leads enter these for their subteam. E-Board enters them for leads. */
+/** Leads enter these for their subteam. A co-lead, the subteam's E-Board members or an admin enter them for a lead. */
 export async function setEvaluation(c: Ctx, memberId: string, v: { score: number; note?: string | null }) {
   await getMember(c, memberId, "manage");
   const [was] = await c.db.select().from(t.evaluations).where(eq(t.evaluations.memberId, memberId)), set = { ...v, scoredBy: c.user.name, at: c.now };
@@ -90,7 +90,7 @@ export async function setEvaluation(c: Ctx, memberId: string, v: { score: number
 /* ---------- Surveys ---------- */
 
 export async function surveyBoard(c: Ctx) {
-  if (!seesAll(c.user) && !isLead(c.user)) throw forbidden("Only leads and E-Board can see this.");
+  if (!oversees(c.user)) throw forbidden("Only leads and E-Board can see this.");
   const who = managedBy(c);
   const [surveys, members, done] = await c.db.batch([
     c.db.select().from(t.surveys).where(eq(t.surveys.semesterId, c.semester.id)).orderBy(asc(t.surveys.dueAt)),

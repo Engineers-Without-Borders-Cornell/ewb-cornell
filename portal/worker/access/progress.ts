@@ -1,28 +1,28 @@
-import { and, desc, eq } from "drizzle-orm";
+import { and, desc, eq, inArray } from "drizzle-orm";
 import { progressDue, type SectionKey, type SnapshotKey } from "../../shared/progress.ts";
 import { etDate, weekOf } from "../../shared/time.ts";
 import { runAll } from "../db/index.ts";
 import * as t from "../db/schema.ts";
 import { newId } from "../lib/crypto.ts";
 import { bad, conflict, forbidden, notFound } from "../lib/http.ts";
-import { audit, canRunSubteam, type Ctx, isLead, seesAll } from "./context.ts";
+import { audit, canRunSubteam, type Ctx, oversees, readOf, seesAll } from "./context.ts";
 
 const S = t.projectSnapshots, E = t.progressEntries;
-/** Every lead can read every subteam's tracker, as in the shared document it replaces. Only a subteam's own leads and E-Board can write in it. */
+/** Each subteam's tracker is open to its own leads and E-Board members. Admins see them all. */
 async function getSubteam(c: Ctx, id: string, write = false) {
-  if (!seesAll(c.user) && !isLead(c.user)) throw forbidden("The project tracker is for subteam leads and E-Board.");
+  if (!oversees(c.user)) throw forbidden("The project tracker is for subteam leads and E-Board.");
   const [s] = await c.db.select().from(t.subteams).where(and(eq(t.subteams.id, id), eq(t.subteams.semesterId, c.semester.id)));
-  if (!s) throw notFound("That subteam");
-  if (write && !canRunSubteam(c.user, id)) throw forbidden("Only this subteam's leads and E-Board can change its tracker.");
+  if (!s || !(seesAll(c.user) || readOf(c.user).includes(id))) throw notFound("That subteam");
+  if (write && !canRunSubteam(c.user, id)) throw forbidden("Only this subteam's leads and E-Board members can change its tracker.");
   return s;
 }
 
 /** Which subteams have sent this week's entry. */
 export async function progressOverview(c: Ctx) {
-  if (!seesAll(c.user) && !isLead(c.user)) throw forbidden("The project tracker is for subteam leads and E-Board.");
+  if (!oversees(c.user)) throw forbidden("The project tracker is for subteam leads and E-Board.");
   const week = weekOf(etDate(c.now));
   const rows = await c.db.select({ id: t.subteams.id, name: t.subteams.name, submittedAt: E.submittedAt, writtenBy: E.writtenBy }).from(t.subteams)
-    .leftJoin(E, and(eq(E.subteamId, t.subteams.id), eq(E.weekOf, week))).where(and(eq(t.subteams.semesterId, c.semester.id), eq(t.subteams.active, true))).orderBy(t.subteams.sort, t.subteams.name);
+    .leftJoin(E, and(eq(E.subteamId, t.subteams.id), eq(E.weekOf, week))).where(and(eq(t.subteams.semesterId, c.semester.id), eq(t.subteams.active, true), seesAll(c.user) ? undefined : inArray(t.subteams.id, readOf(c.user)))).orderBy(t.subteams.sort, t.subteams.name);
   return { week, dueAt: progressDue(week), subteams: rows.map((r) => ({ ...r, canEdit: canRunSubteam(c.user, r.id) })) };
 }
 

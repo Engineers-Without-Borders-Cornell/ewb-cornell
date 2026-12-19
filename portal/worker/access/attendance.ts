@@ -9,22 +9,22 @@ import { hmac, b64url, newId, sign, unsign } from "../lib/crypto.ts";
 import { bad, conflict, forbidden, notFound } from "../lib/http.ts";
 import { notify } from "../lib/notify.ts";
 import { matchCode, metres, qrToken, readQr, shortCode, WINDOW_MS, windowOf } from "../lib/qr.ts";
-import { audit, type Ctx, getMember, isLead, isStaff, requireMember, requireStaff, seesAll, type User } from "./context.ts";
-import { audience, managedBy, scopeForUser } from "./scope.ts";
+import { audit, type Ctx, getMember, isLead, isStaff, oversees, readOf, requireBoard, requireMember, seesAll, type User } from "./context.ts";
+import { audience, managedBy, onSubteams, scopeForUser } from "./scope.ts";
 
 type Meeting = typeof t.meetings.$inferSelect;
 const M = t.meetings, R = t.attendanceRecords;
 
-const approver = (u: User) => ({ memberId: u.memberId, isEboard: isStaff(u), leadOf: u.leadOf, execLeadOf: u.execLeadOf });
+const approver = (u: User) => ({ memberId: u.memberId, isAdmin: isStaff(u), isEboard: u.isEboard, leadOf: u.leadOf, execLeadOf: u.execLeadOf });
 export const canRunMeeting = (u: User, m: Pick<Meeting, "kind" | "subteamId" | "execTeamId">) =>
-  isStaff(u) || (m.kind === "subteam" && u.leadOf.includes(m.subteamId!)) || (m.kind === "exec" && u.execLeadOf.includes(m.execTeamId!));
+  isStaff(u) || (u.isEboard && (m.kind === "gbody" || m.kind === "lead")) || (m.kind === "subteam" && u.leadOf.includes(m.subteamId!)) || (m.kind === "exec" && u.execLeadOf.includes(m.execTeamId!));
 
 /** Meetings this person is invited to, runs, or oversees. */
 function visibleMeetings(c: Ctx): SQL {
   const u = c.user, sem = eq(M.semesterId, c.semester.id);
   if (seesAll(u)) return sem;
-  const subs = [...new Set([u.subteamId, ...u.leadOf].filter(Boolean))] as string[], execs = [...new Set([u.execTeamId, ...u.execLeadOf].filter(Boolean))] as string[];
-  return and(sem, or(eq(M.kind, "gbody"), isLead(u) ? eq(M.kind, "lead") : undefined, subs.length ? and(eq(M.kind, "subteam"), inArray(M.subteamId, subs)) : undefined, execs.length ? and(eq(M.kind, "exec"), inArray(M.execTeamId, execs)) : undefined))!;
+  const subs = [...new Set([...u.subteamIds, ...u.leadOf])], execs = [...new Set([u.execTeamId, ...u.execLeadOf].filter(Boolean))] as string[];
+  return and(sem, or(eq(M.kind, "gbody"), isLead(u) || u.isEboard ? eq(M.kind, "lead") : undefined, subs.length ? and(eq(M.kind, "subteam"), inArray(M.subteamId, subs)) : undefined, execs.length ? and(eq(M.kind, "exec"), inArray(M.execTeamId, execs)) : undefined))!;
 }
 async function getMeeting(c: Ctx, id: string): Promise<Meeting> {
   const [m] = await c.db.select().from(M).where(and(eq(M.id, id), visibleMeetings(c)));
@@ -119,7 +119,7 @@ export async function liveSession(c: Ctx, sessionId: string, withCode: boolean) 
   const { m } = row;
   const [[n], [e]] = await c.db.batch([
     c.db.select({ in: sql<number>`count(*)`, flagged: sql<number>`coalesce(sum(${R.flagged}),0)` }).from(R).where(and(eq(R.meetingId, m.id), inArray(R.status, ["present", "late"]))),
-    c.db.select({ n: sql<number>`count(*)` }).from(t.members).where(audience(m, etDate(m.startsAt))),
+    c.db.select({ n: sql<number>`count(*)` }).from(t.members).where(audience(m, etDate(m.startsAt), true)),
   ]);
   const a = c.semester.settings.attendance, open = !m.cancelled && c.now >= m.startsAt - a.opensBeforeMin * MIN && c.now < m.endsAt;
   return {
@@ -201,7 +201,7 @@ export async function finalize(db: Db, m: Meeting, limit: number, now: number) {
   await runAll(db, [
     rawStmt(db, sql`insert into attendance_records (id, meeting_id, member_id, status, source, at, flagged)
       select lower(hex(randomblob(10))), ${m.id}, "members"."id", case e.status when 'approved' then 'excused' when 'pending' then 'pending' else 'absent' end, 'system', ${now}, 0
-      from ${t.members} left join excuses e on e.meeting_id = ${m.id} and e.member_id = "members"."id" where ${audience(m, day)} on conflict do nothing`),
+      from ${t.members} left join excuses e on e.meeting_id = ${m.id} and e.member_id = "members"."id" where ${audience(m, day, true)} on conflict do nothing`),
     db.update(t.attendanceSessions).set({ finalizedAt: now }).where(and(eq(t.attendanceSessions.meetingId, m.id), isNull(t.attendanceSessions.finalizedAt))),
     rawStmt(db, sql`insert into notifications (id, member_id, kind, title, link, dedupe_key, at)
       select lower(hex(randomblob(10))), q.member_id, 'limit',
@@ -229,7 +229,7 @@ export async function closeDueSessions(env: Env, now: number): Promise<number> {
 /** Everyone expected at one meeting, with their record. Leads of other teams can't open this. */
 export async function meetingRoster(c: Ctx, meetingId: string) {
   const m = await getMeeting(c, meetingId);
-  if (!canRunMeeting(c.user, m) && !seesAll(c.user)) throw forbidden("Only the people running this meeting can see its list.");
+  if (!canRunMeeting(c.user, m) && !(m.subteamId && readOf(c.user).includes(m.subteamId))) throw forbidden("Only the people running this meeting can see its list.");
   const rows = await c.db.select({ memberId: t.members.id, name: t.people.name, netid: t.people.netid, subteam: t.subteams.name, status: R.status, source: R.source, at: R.at, flagged: R.flagged, flagReason: R.flagReason, note: R.note, excuse: t.excuses.status })
     .from(t.members).innerJoin(t.people, eq(t.people.id, t.members.personId)).leftJoin(t.subteams, eq(t.subteams.id, t.members.subteamId))
     .leftJoin(R, and(eq(R.memberId, t.members.id), eq(R.meetingId, m.id))).leftJoin(t.excuses, and(eq(t.excuses.memberId, t.members.id), eq(t.excuses.meetingId, m.id)))
@@ -240,7 +240,7 @@ export async function meetingRoster(c: Ctx, meetingId: string) {
 
 export async function markAttendance(c: Ctx, meetingId: string, memberId: string, v: { status: AttendanceStatus; note: string }) {
   const m = await getRunnable(c, meetingId);
-  if (!canDecide(approver(c.user), m, memberId)) throw forbidden("You can't change your own attendance. Ask a co-lead or E-Board.");
+  if (!canDecide(approver(c.user), m, memberId)) throw forbidden("You can't change your own attendance. Ask a co-lead or an admin.");
   const [member] = await c.db.select({ id: t.members.id }).from(t.members).where(and(eq(t.members.id, memberId), audience(m, "9999-12-31")));
   if (!member) throw notFound("That member");
   const [was] = await c.db.select().from(R).where(and(eq(R.meetingId, meetingId), eq(R.memberId, memberId)));
@@ -256,10 +256,10 @@ export async function markAttendance(c: Ctx, meetingId: string, memberId: string
 export type KindCounts = Record<MeetingKind, Counts>;
 export const emptyKinds = (): KindCounts => ({ gbody: emptyCounts(), subteam: emptyCounts(), lead: emptyCounts(), exec: emptyCounts() });
 
-/** Counts per member, meeting type and status. Cancelled meetings are left out. */
+/** Counts per member, meeting type and status. Cancelled meetings and second subteams are left out. */
 export async function countsFor(c: Ctx, who: SQL): Promise<Map<string, KindCounts>> {
   const rows = await c.db.select({ memberId: R.memberId, kind: M.kind, status: R.status, n: sql<number>`count(*)` }).from(t.members)
-    .innerJoin(R, eq(R.memberId, t.members.id)).innerJoin(M, eq(M.id, R.meetingId)).where(and(who, eq(M.cancelled, false))).groupBy(R.memberId, M.kind, R.status);
+    .innerJoin(R, eq(R.memberId, t.members.id)).innerJoin(M, eq(M.id, R.meetingId)).where(and(who, eq(M.cancelled, false), or(ne(M.kind, "subteam"), eq(M.subteamId, t.members.subteamId)))).groupBy(R.memberId, M.kind, R.status);
   const out = new Map<string, KindCounts>();
   for (const r of rows) {
     if (!out.has(r.memberId)) out.set(r.memberId, emptyKinds());
@@ -297,8 +297,8 @@ export async function grid(c: Ctx, q: { kind: MeetingKind; teamId?: string }) {
     if (!q.teamId || !(seesAll(u) || u.execLeadOf.includes(q.teamId))) throw forbidden("You can only see your own executive team.");
     who = and(eq(t.members.semesterId, c.semester.id), eq(t.members.execTeamId, q.teamId))!; meet = eq(M.execTeamId, q.teamId);
   } else {
-    if (!seesAll(u) && (!q.teamId || !u.leadOf.includes(q.teamId))) throw forbidden("You can only see your own subteam.");
-    who = and(managedBy(c), q.teamId ? eq(t.members.subteamId, q.teamId) : undefined)!;
+    if (!seesAll(u) && (!q.teamId || !readOf(u).includes(q.teamId))) throw forbidden("You can only see your own subteam.");
+    who = and(managedBy(c), q.teamId ? onSubteams([q.teamId]) : undefined)!;
     if (q.kind === "subteam" && !q.teamId) throw bad("Pick a subteam.");
     meet = q.kind === "subteam" ? eq(M.subteamId, q.teamId!) : eq(M.kind, q.kind);
   }
@@ -311,7 +311,7 @@ export async function grid(c: Ctx, q: { kind: MeetingKind; teamId?: string }) {
 }
 
 export async function atRiskList(c: Ctx) {
-  if (!seesAll(c.user) && !isLead(c.user)) throw forbidden("Only leads and E-Board can see this.");
+  if (!oversees(c.user)) throw forbidden("Only leads and E-Board can see this.");
   const who = managedBy(c);
   const [members, counts] = await Promise.all([
     c.db.select({ id: t.members.id, name: t.people.name, netid: t.people.netid, subteam: t.subteams.name, execTeamId: t.members.execTeamId, isLead: isLeadSql }).from(t.members)
@@ -354,9 +354,9 @@ const excuseRows = (c: Ctx, where: SQL | undefined) => c.db.select(excuseCols).f
   .leftJoin(t.subteams, eq(t.subteams.id, t.members.subteamId)).where(and(eq(M.semesterId, c.semester.id), where)).orderBy(desc(E.submittedAt)).limit(300);
 
 export const myExcuses = (c: Ctx) => excuseRows(c, eq(E.memberId, requireMember(c)));
-/** Only excuses this person may decide (or, for advisors, read). The reasons can be medical, so nobody else gets them. */
+/** Only excuses this person may decide. The reasons can be medical, so nobody else gets them. */
 export async function excuseQueue(c: Ctx, all = false) {
-  const u = c.user, mine = [u.leadOf.length ? and(eq(M.kind, "subteam"), inArray(M.subteamId, u.leadOf)) : undefined, u.execLeadOf.length ? and(eq(M.kind, "exec"), inArray(M.execTeamId, u.execLeadOf)) : undefined].filter(Boolean) as SQL[];
+  const u = c.user, mine = [u.isEboard ? inArray(M.kind, ["gbody", "lead"]) : undefined, u.leadOf.length ? and(eq(M.kind, "subteam"), inArray(M.subteamId, u.leadOf)) : undefined, u.execLeadOf.length ? and(eq(M.kind, "exec"), inArray(M.execTeamId, u.execLeadOf)) : undefined].filter(Boolean) as SQL[];
   if (!seesAll(u) && !mine.length) throw forbidden("Only leads and E-Board can see this.");
   const rows = await excuseRows(c, and(all ? ne(E.status, "withdrawn") : eq(E.status, "pending"), seesAll(u) ? undefined : or(...mine)));
   return rows.filter((r) => r.memberId !== u.memberId).map((r) => ({ ...r, canDecide: canDecide(approver(u), r, r.memberId) }));
@@ -364,7 +364,7 @@ export async function excuseQueue(c: Ctx, all = false) {
 export async function decideExcuse(c: Ctx, id: string, v: { approve: boolean; note?: string | null }) {
   const [e] = await excuseRows(c, eq(E.id, id));
   if (!e || e.status === "withdrawn") throw notFound("That request");
-  if (!canDecide(approver(c.user), e, e.memberId)) throw e.memberId === c.user.memberId ? forbidden("You can't decide your own request. A co-lead or E-Board will.") : notFound("That request");
+  if (!canDecide(approver(c.user), e, e.memberId)) throw e.memberId === c.user.memberId ? forbidden("You can't decide your own request. A co-lead or an admin will.") : notFound("That request");
   const status = v.approve ? ("approved" as const) : ("denied" as const);
   await runAll(c.db, [
     c.db.update(E).set({ status, decidedBy: c.user.realPersonId, decidedAt: c.now, decisionNote: v.note ?? null }).where(eq(E.id, id)),
@@ -391,14 +391,14 @@ export async function submitMakeup(c: Ctx, meetingId: string, v: { reason: strin
   return { late: c.now > makeupDue(m.endsAt) };
 }
 export async function makeupQueue(c: Ctx, all = false) {
-  if (!seesAll(c.user)) throw forbidden("Only E-Board reviews make-up forms.");
+  requireBoard(c);
   return c.db.select({ id: F.id, memberId: F.memberId, name: t.people.name, subteam: t.subteams.name, meeting: M.title, startsAt: M.startsAt, breakoutTopic: M.breakoutTopic, reason: F.reason, breakoutResponse: F.breakoutResponse, questions: F.questions, dueAt: F.dueAt, submittedAt: F.submittedAt, decision: F.decision, decisionNote: F.decisionNote, status: R.status })
     .from(F).innerJoin(M, eq(M.id, F.meetingId)).innerJoin(t.members, eq(t.members.id, F.memberId)).innerJoin(t.people, eq(t.people.id, t.members.personId)).leftJoin(t.subteams, eq(t.subteams.id, t.members.subteamId))
     .leftJoin(R, and(eq(R.meetingId, F.meetingId), eq(R.memberId, F.memberId))).where(and(eq(M.semesterId, c.semester.id), all ? undefined : eq(F.decision, "pending"))).orderBy(desc(F.submittedAt)).limit(300);
 }
 /** Finishing the form isn't enough on its own: E-Board weighs the reason and decides if the absence is restored. */
 export async function decideMakeup(c: Ctx, id: string, v: { restore: boolean; note?: string | null }) {
-  requireStaff(c);
+  requireBoard(c);
   const [f] = await c.db.select({ f: F, m: M }).from(F).innerJoin(M, eq(M.id, F.meetingId)).where(and(eq(F.id, id), eq(M.semesterId, c.semester.id)));
   if (!f) throw notFound("That form");
   if (f.f.memberId === c.user.memberId) throw forbidden("You can't decide your own form. Another E-Board member will.");

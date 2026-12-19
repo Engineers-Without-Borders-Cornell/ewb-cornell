@@ -38,20 +38,20 @@ describe("sign-in", () => {
   });
   it("signs people out at once when they're deactivated, and after 14 days", async () => {
     expect((await call("newbie", "GET", "/me")).status).toBe(200);
-    expect((await call("board", "PATCH", "/members/newbie", { active: false })).status).toBe(200); expect((await call("newbie", "GET", "/me")).status).toBe(401);
-    await call("board", "PATCH", "/members/newbie", { active: true }); forget("newbie");
+    expect((await call("root", "PATCH", "/members/newbie", { active: false })).status).toBe(200); expect((await call("newbie", "GET", "/me")).status).toBe(401);
+    await call("root", "PATCH", "/members/newbie", { active: true }); forget("newbie");
     const c = `ewb_session=${await startSession(env, { personId: "p_bob" }, now)}`;
     vi.setSystemTime(now + 15 * DAY); expect((await raw("GET", "/me", { headers: { cookie: c } })).status).toBe(401);
   });
   it("removes someone added by mistake, but never anyone with records", async () => {
-    expect((await call("board", "POST", "/roster/import", { apply: true, rows: [{ netid: "oops1", name: "Oops" }] })).status).toBe(200);
-    const find = async () => (await call("board", "GET", "/roster")).body.find((m: { netid: string }) => m.netid === "oops1"), m = await find(), session = `ewb_session=${await startSession(env, { email: "oops1@cornell.edu" }, now)}`;
+    expect((await call("root", "POST", "/roster/import", { apply: true, rows: [{ netid: "oops1", name: "Oops" }] })).status).toBe(200);
+    const find = async () => (await call("root", "GET", "/roster")).body.find((m: { netid: string }) => m.netid === "oops1"), m = await find(), session = `ewb_session=${await startSession(env, { email: "oops1@cornell.edu" }, now)}`;
     expect((await raw("GET", "/me", { headers: { cookie: session } })).status).toBe(200);
-    expect((await call("board", "DELETE", `/members/${m.id}`)).status).toBe(200); expect(await find()).toBeUndefined();
+    expect((await call("root", "DELETE", `/members/${m.id}`)).status).toBe(200); expect(await find()).toBeUndefined();
     expect((await raw("GET", "/me", { headers: { cookie: session } })).status).toBe(401); expect((await db.select().from(t.people)).some((p) => p.netid === "oops1")).toBe(false);
     await db.insert(t.checkinNotes).values({ id: "n_keep", memberId: "newbie", authorPersonId: "p_board", authorName: "board", body: "x", metOn: "2026-01-05" });
-    const refused = await call("board", "DELETE", "/members/newbie"); expect(refused.status).toBe(409); expect(JSON.stringify(refused.body)).toContain("Turn off Active");
-    expect((await call("board", "GET", "/roster")).body.find((x: { id: string }) => x.id === "newbie").roles).toHaveLength(1); await db.delete(t.checkinNotes).where(eq(t.checkinNotes.id, "n_keep"));
+    const refused = await call("root", "DELETE", "/members/newbie"); expect(refused.status).toBe(409); expect(JSON.stringify(refused.body)).toContain("Turn off Active");
+    expect((await call("root", "GET", "/roster")).body.find((x: { id: string }) => x.id === "newbie").roles).toHaveLength(1); await db.delete(t.checkinNotes).where(eq(t.checkinNotes.id, "n_keep"));
     expect((await call("board", "DELETE", "/members/board")).status).toBe(403);
   });
   it("keeps the local sign-in off any other address", async () => { const { app } = await import("../worker/index.ts"); const r = await app.fetch(new Request("https://portal.example.org/api/auth/dev", { method: "POST", headers: { origin: "https://portal.example.org", "x-ewb": "1", "content-type": "application/json" }, body: '{"personId":"p_root"}' }), env); expect(r.status).toBe(404); });
@@ -109,7 +109,7 @@ describe("closing a session", () => {
   it("turns an approved excuse into an excused absence, and writes it down", async () => {
     await call("board", "POST", "/excuses/ex_cat/decision", { approve: true, note: "ok" }); expect(await status("close", "cat")).toBe("excused");
     await call("board", "POST", "/excuses/ex_cat/decision", { approve: false }); expect(await status("close", "cat")).toBe("absent");
-    const log = (await call("board", "GET", "/audit?action=excuse")).body; expect(log).toHaveLength(2); expect(log[0]).toMatchObject({ actorName: "board", before: { status: "approved" }, after: { status: "denied" } });
+    const log = (await call("root", "GET", "/audit?action=excuse")).body; expect(log).toHaveLength(2); expect(log[0]).toMatchObject({ actorName: "board", before: { status: "approved" }, after: { status: "denied" } });
     await expect(env.DB.prepare("delete from audit_log").run()).rejects.toThrow(/append-only/); await expect(env.DB.prepare("update audit_log set note='x'").run()).rejects.toThrow(/append-only/);
   });
 });
@@ -158,17 +158,32 @@ describe("files", () => {
 });
 
 describe("Canvas files", () => {
-  const imp = (rows: object[]) => call("board", "POST", "/canvas/imports", { hasSisUserId: true, columns: [{ header: "Attendance (101)", name: "Attendance", points: 36 }, { header: "Mystery (9)", name: "Mystery", points: 1 }], rows });
+  const imp = (rows: object[]) => call("root", "POST", "/canvas/imports", { hasSisUserId: true, columns: [{ header: "Attendance (101)", name: "Attendance", points: 36 }, { header: "Mystery (9)", name: "Mystery", points: 1 }], rows });
   it("confirms matches, reports the rest, and then exports attendance", async () => {
-    await call("board", "POST", "/canvas/assignments", { name: "Attendance", dueAt: null, points: 36, url: "" }); expect((await call("board", "GET", "/exports/canvas-attendance")).status).toBe(400);
+    await call("root", "POST", "/canvas/assignments", { name: "Attendance", dueAt: null, points: 36, url: "" }); expect((await call("root", "GET", "/exports/canvas-attendance")).status).toBe(400);
     const row = (login: string, score?: number) => ({ student: `${login}, X`, canvasId: "0077", sisUserId: "5", login, section: "LEC", scores: score == null ? {} : { "Attendance (101)": score } });
     const r = await imp([row("ann", 30), row("bob"), row("ann", 1), row("zzz", 2), row("")]); expect(r.body).toMatchObject({ matched: 2, confirmed: 1, unlinked: ["Mystery"] }); expect(r.body.unmatched.map((u: { why: string }) => u.why)).toEqual(["Appears twice in the file", "Not on this semester's roster", "No SIS Login ID in the file"]);
     expect((await call("ann", "GET", "/canvas")).body.assignments[0].mine).toMatchObject({ score: 30 }); expect((await call("bob", "GET", "/canvas")).body.assignments[0].mine).toBeNull();
-    const csv = (await call("board", "GET", "/exports/canvas-attendance")).body as string; expect(csv.split("\r\n")[0]).toBe("Student,ID,SIS User ID,SIS Login ID,Section,Attendance (101)"); expect(csv).toContain('"ann, X",0077,5,ann,LEC,36');
+    const csv = (await call("root", "GET", "/exports/canvas-attendance")).body as string; expect(csv.split("\r\n")[0]).toBe("Student,ID,SIS User ID,SIS Login ID,Section,Attendance (101)"); expect(csv).toContain('"ann, X",0077,5,ann,LEC,36');
   });
 });
 
 describe("onboarding", () => {
+  it("opens for someone once an admin makes them a nEWB, and for nobody else", async () => {
+    expect((await call("ann", "GET", "/onboarding/projects")).status).toBe(403); expect((await call("ann", "GET", "/me")).body.user.canOnboard).toBe(false);
+    for (const w of ["ann", "bob", "cat"]) expect((await call("root", "PATCH", `/members/${w}`, { isNew: true })).status).toBe(200);
+    expect((await call("ann", "GET", "/onboarding/projects")).status).toBe(200); expect((await call("ann", "GET", "/me")).body.user).toMatchObject({ isNew: true, canOnboard: true, runsOnboarding: false });
+    const bad = await call("lead1", "PUT", "/onboarding/projects/new", { title: "Warm-up", brief: "", published: false, phases: [] }); expect(bad.status).toBe(200);
+    expect((await call("lead1", "PUT", `/onboarding/projects/${bad.body.id}/groups`, { groups: [{ name: "G", memberIds: ["exec1"] }] })).body.error).toContain("isn't a nEWB");
+  });
+  it("puts someone on a second subteam, from the roster page or a file", async () => {
+    expect((await call("bob", "GET", "/me")).body.user.subteamIds).toEqual(["s1"]); await call("root", "PATCH", "/members/bob", { alsoOn: ["s2"] });
+    expect((await call("bob", "GET", "/me")).body.user.subteamIds).toEqual(["s1", "s2"]); expect((await call("root", "GET", "/roster")).body.find((m: { id: string }) => m.id === "bob").alsoOn).toEqual(["s2"]);
+    expect((await call("lead2", "GET", "/grades/bob")).status).toBe(200); await call("root", "PATCH", "/members/bob", { alsoOn: [] }); expect((await call("lead2", "GET", "/grades/bob")).status).toBe(404);
+    await call("root", "POST", "/roster/import", { apply: true, rows: [{ netid: "two1", name: "Two", subteam: "Business; Domestic", roles: "newb;member" }] });
+    expect((await call("root", "GET", "/roster")).body.find((m: { netid: string }) => m.netid === "two1")).toMatchObject({ subteamId: "s2", alsoOn: ["s1"], isNew: true });
+    const id = (await call("root", "GET", "/roster")).body.find((m: { netid: string }) => m.netid === "two1").id; expect((await call("root", "DELETE", `/members/${id}`)).status).toBe(200);
+  });
   it("stops two people overwriting each other's group update", async () => {
     const id = (await call("board", "PUT", "/onboarding/projects/new", { title: "Dam", brief: "", published: true, phases: [{ title: "Design", brief: "", dueAt: now + DAY, attachments: [{ url: "https://example.org/x" }] }] })).body.id;
     expect((await call("board", "PUT", `/onboarding/projects/${id}/groups`, { groups: [{ name: "G1", memberIds: ["ann", "cat"] }, { name: "G2", memberIds: ["bob"] }] })).status).toBe(200);
@@ -179,8 +194,8 @@ describe("onboarding", () => {
 });
 
 describe("switches, semesters and demo mode", () => {
-  it("closes the API when a module is off", async () => { await call("board", "PUT", "/flags/canvas", { enabled: false }); expect((await call("ann", "GET", "/canvas")).status).toBe(404); expect((await call("ann", "GET", "/meetings")).status).toBe(200); await call("board", "PUT", "/flags/canvas", { enabled: true }); });
-  it("hides computed standing when E-Board turns it off", async () => { await call("board", "PUT", "/flags/member_grades", { enabled: false }); const r = (await call("ann", "GET", "/grades/me")).body; expect(r.row).toBeNull(); expect(r.visible).toBe(false); expect((await call("ann", "GET", "/grades/ann")).body).toBeNull(); await call("board", "PUT", "/flags/member_grades", { enabled: true }); });
+  it("closes the API when a module is off", async () => { await call("root", "PUT", "/flags/canvas", { enabled: false }); expect((await call("ann", "GET", "/canvas")).status).toBe(404); expect((await call("ann", "GET", "/meetings")).status).toBe(200); await call("root", "PUT", "/flags/canvas", { enabled: true }); });
+  it("hides computed standing when E-Board turns it off", async () => { await call("root", "PUT", "/flags/member_grades", { enabled: false }); const r = (await call("ann", "GET", "/grades/me")).body; expect(r.row).toBeNull(); expect(r.visible).toBe(false); expect((await call("ann", "GET", "/grades/ann")).body).toBeNull(); await call("root", "PUT", "/flags/member_grades", { enabled: true }); });
   it("makes old semesters read-only and private", async () => {
     await call("ann", "POST", "/me/semester", { id: "old" }); const me = (await call("ann", "GET", "/me")).body; expect(me.semester.name).toBe("Old Term"); expect(me.readOnly).toBe(true);
     expect((await call("ann", "POST", "/excuses", { meetingId: "x", category: "illness", details: "d" })).status).toBe(409); expect((await call("bob", "POST", "/me/semester", { id: "old" })).status).toBe(404); await call("ann", "POST", "/me/semester", { id: "sem" });
@@ -193,12 +208,12 @@ describe("switches, semesters and demo mode", () => {
     await call("board", "POST", "/demo", { memberId: null }); expect((await call("board", "GET", "/me")).body.user.name).toBe("board"); env.DEV_LOGIN = "1";
     for (const x of [0, now, now + 49 * MIN]) { const p = etParts(demoClock(x)); expect(p.date).toBe("2026-10-26"); expect(p.hour).toBe(17); }
   });
-  it("won't lock E-Board out, and archives with a saved standing", async () => {
-    const id = (await call("board", "POST", "/semesters", { name: "Next", startsOn: "2100-01-01", endsOn: "2100-05-01" })).body.id; expect((await call("board", "POST", `/semesters/${id}/activate`)).status).toBe(409);
-    await call("board", "POST", "/me/semester", { id }); const rows = [{ netid: "board", name: "board", subteam: "Domestic", roles: "member;eboard" }, { netid: "ann", name: "Ann New", subteam: "Business", roles: "lead" }];
-    const pre = await call("board", "POST", "/roster/import", { apply: false, rows: [...rows, { netid: "bad netid", name: "", subteam: "Nope" }] }); expect(pre.body.errors).toBe(1); expect(pre.body.plan[2].errors).toHaveLength(3); expect((await call("board", "POST", "/roster/import", { apply: true, rows: [{ netid: "q1", name: "Q", subteam: "Nope" }] })).status).toBe(400);
-    expect((await call("board", "POST", "/roster/import", { apply: true, rows })).status).toBe(200); expect((await call("board", "POST", `/semesters/${id}/activate`)).status).toBe(200);
-    const r = (await call("board", "GET", "/roster")).body; expect(r.find((m: { netid: string }) => m.netid === "ann").roles[0]).toMatchObject({ role: "subteam_lead" }); expect((await db.select().from(t.gradeSnapshots)).length).toBeGreaterThan(5);
+  it("won't go live with an empty roster, and archives with a saved standing", async () => {
+    const id = (await call("root", "POST", "/semesters", { name: "Next", startsOn: "2100-01-01", endsOn: "2100-05-01" })).body.id; expect((await call("root", "POST", `/semesters/${id}/activate`)).status).toBe(409);
+    await call("root", "POST", "/me/semester", { id }); const rows = [{ netid: "board", name: "board", subteam: "Domestic", roles: "member;eboard" }, { netid: "ann", name: "Ann New", subteam: "Business", roles: "lead" }];
+    const pre = await call("root", "POST", "/roster/import", { apply: false, rows: [...rows, { netid: "bad netid", name: "", subteam: "Nope" }] }); expect(pre.body.errors).toBe(1); expect(pre.body.plan[2].errors).toHaveLength(3); expect((await call("root", "POST", "/roster/import", { apply: true, rows: [{ netid: "q1", name: "Q", subteam: "Nope" }] })).status).toBe(400);
+    expect((await call("root", "POST", "/roster/import", { apply: true, rows })).status).toBe(200); expect((await call("root", "POST", `/semesters/${id}/activate`)).status).toBe(200);
+    const r = (await call("root", "GET", "/roster")).body; expect(r.find((m: { netid: string }) => m.netid === "ann").roles[0]).toMatchObject({ role: "subteam_lead" }); expect((await db.select().from(t.gradeSnapshots)).length).toBeGreaterThan(5);
     expect((await call("bob", "GET", "/me")).status).toBe(401); await call("root", "POST", "/semesters/sem/activate"); expect((await call("bob", "GET", "/me")).status).toBe(200);
   });
 });
@@ -208,7 +223,7 @@ describe("scheduled jobs", () => {
     await db.insert(t.deliverables).values({ id: "soon", semesterId: "sem", subteamId: "s1", title: "Soon", kind: "weekly", weekOf: "2026-01-05", dueAt: now + 20 * HOUR, points: 5 }); await db.insert(t.submissions).values({ id: "done", deliverableId: "soon", memberId: "ann", status: "submitted", submittedAt: now });
     await tick(env, now); await tick(env, now + HOUR); const n = (await db.select().from(t.notifications)).filter((x) => x.dedupeKey.startsWith("due:soon")); expect(n.map((x) => x.memberId).sort()).toEqual(["board", "bob", "lead1", "lead1b", "newbie"]);
   });
-  it("sends E-Board one digest on Monday morning", async () => { const mon = Date.parse("2027-02-01T14:00:00Z"); await tick(env, mon); await tick(env, mon + HOUR); const n = (await db.select().from(t.notifications)).filter((x) => x.kind === "digest"); expect(n.map((x) => x.memberId).sort()).toEqual(["board", "board2"]); });
+  it("sends portal admins one digest on Monday morning", async () => { await db.insert(t.adminGrants).values({ personId: "p_board2", at: 0 }); const mon = Date.parse("2027-02-01T14:00:00Z"); await tick(env, mon); await tick(env, mon + HOUR); const n = (await db.select().from(t.notifications)).filter((x) => x.kind === "digest"); expect(n.map((x) => x.memberId)).toEqual(["board2"]); });
   it("takes signed backup reports and warns when they stop", async () => {
     const send = async (data: object, key = env.OPS_KEY) => { const b = JSON.stringify(data), sig = [...(await hmac(key, b))].map((x) => x.toString(16).padStart(2, "0")).join(""); return (await raw("POST", "/ops/backup-report", { body: b, headers: { "x-signature": sig } })).status; }, at = Date.now() / 1000;
     expect(await send({ at, ok: true, driveUsedPercent: 85 })).toBe(200); expect(await send({ at, ok: true }, "the-wrong-key-but-long-enough")).toBe(403); expect(await send({ at: at - 5000, ok: true })).toBe(403);
@@ -222,8 +237,8 @@ describe("batched reads", () => {
     expect(rows[0]).toEqual({ id: "newbie", name: "newbie", subteam: "Domestic", subId: "s1", credits: null }); expect(rows.map((r) => r.name)).toEqual([...rows.map((r) => r.name)].sort().reverse());
   });
   it("shows the right values on the pages built from them", async () => {
-    for (const w of ["board", "cat", "lead2"]) forget(w); // the jobs tests moved the clock past their sessions
-    const g = (await call("board", "GET", "/grades")).body.rows.find((r: { member: { id: string } }) => r.member.id === "cat"); expect(g.member).toMatchObject({ name: "cat", netid: "cat", subteam: "Business", subteamId: "s2", course: "3400", isLead: false, execTeamId: "x1" });
+    for (const w of ["root", "cat", "lead2"]) forget(w); // the jobs tests moved the clock past their sessions
+    const g = (await call("root", "GET", "/grades")).body.rows.find((r: { member: { id: string } }) => r.member.id === "cat"); expect(g.member).toMatchObject({ name: "cat", netid: "cat", subteam: "Business", subteamId: "s2", course: "3400", isLead: false, execTeamId: "x1" });
     const h = (await call("cat", "GET", "/attendance/me")).body.history.find((x: { meetingId: string }) => x.meetingId === "close"); expect(h).toMatchObject({ status: "absent", excuse: "denied" });
     expect((await call("lead2", "GET", "/surveys")).body.members.find((m: { id: string }) => m.id === "cat")).toEqual({ id: "cat", name: "cat", subteam: "Business" });
   });

@@ -15,6 +15,13 @@
       "when": 1797691163716,
       "tag": "0001_project_tracker",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "6",
+      "when": 1797696088589,
+      "tag": "0002_subteams_and_tasks",
+      "breakpoints": true
     }
   ]
 }

@@ -19,9 +19,9 @@ export const FLAGS = {
   geofence: "Location check at check-in",
   deliverables: "Deliverables",
   onboarding: "Onboarding projects and checklists",
-  development: "Reflections, presentations, notes and exec tasks",
+  development: "Reflections, presentations, notes and tasks",
   canvas: "Canvas checklist",
-  gradebook: "Gradebook for leads and E-Board",
+  gradebook: "Gradebook for leads, E-Board and admins",
   member_grades: "Members can see their own computed standing",
 } as const;
 export type Flag = keyof typeof FLAGS;

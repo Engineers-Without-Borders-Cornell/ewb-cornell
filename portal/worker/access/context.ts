@@ -1,4 +1,4 @@
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import type { Flag, Role } from "../../shared/enums.ts";
 import { FLAG_DEFAULTS } from "../../shared/enums.ts";
 import { demoClock, etDate } from "../../shared/time.ts";
@@ -15,15 +15,33 @@ export interface User {
   realPersonId: string; realName: string;
   personId: string; name: string; netid: string;
   memberId: string | null; subteamId: string | null; execTeamId: string | null; title: string | null;
-  isAdmin: boolean; isEboard: boolean; isAdvisor: boolean;
+  /** Every subteam this person is on. The first is their main one. */
+  subteamIds: string[];
+  isAdmin: boolean; isEboard: boolean; isAdvisor: boolean; isNew: boolean;
+  /** Sees every subteam. Only portal admins, and the admin persona in the demo, which still can't change the real portal. */
+  all: boolean;
+  /** Teams this person runs: ones they lead, plus, for E-Board, ones they're on. */
   leadOf: string[]; execLeadOf: string[];
+  /** Subteams they hold the lead role for, without the E-Board ones. */
+  leadRoles: string[];
+  /** Everyone's additional subteams this semester, by member. */
+  extraTeams: Map<string, string[]>;
   demo: boolean; canDemo: boolean;
 }
 export interface Ctx { env: Env; db: Db; now: number; user: User; semester: Semester; flags: Record<Flag, boolean>; readOnly: boolean }
 
-export const isStaff = (u: User) => u.isEboard || u.isAdmin;
-export const seesAll = (u: User) => isStaff(u) || u.isAdvisor;
+/** Runs the whole portal and sees every subteam. E-Board doesn't: they run the chapter's shared meetings and their own teams. */
+export const isStaff = (u: User) => u.all;
+export const seesAll = isStaff;
+export const isBoard = (u: User) => u.all || u.isEboard;
 export const isLead = (u: User) => u.leadOf.length > 0;
+/** Subteams whose members' records this person may read. Advisors read the ones they're on. */
+export const readOf = (u: User) => (u.isAdvisor ? [...new Set([...u.leadOf, ...u.subteamIds])] : u.leadOf);
+export const oversees = (u: User) => u.all || readOf(u).length > 0;
+/** Exec teams a subteam lead or exec lead may give tasks to: the ones they're on. E-Board may on all of them (see tasks.ts). */
+export const execAssign = (u: User) => (u.leadRoles.length && u.execTeamId ? [...new Set([...u.execLeadOf, u.execTeamId])] : u.execLeadOf);
+export const runsOnboarding = (u: User) => isBoard(u) || isLead(u);
+export const canOnboard = (u: User) => u.isNew || u.isAdvisor || runsOnboarding(u);
 
 type SessionRow = typeof t.sessions.$inferSelect;
 
@@ -56,26 +74,24 @@ export async function loadContext(env: Env, s: SessionRow, now: number): Promise
   const now_ = active ? pick(rows, active.id) : null;
   const onRoster = !!now_?.member?.active;
   if (!admin && !onRoster) return null;
-  const staff = admin || (onRoster && now_!.eboard);
-  const broad = staff || (onRoster && now_!.advisor);
 
-  const base = { sessionId: s.id, realPersonId: person.id, realName: person.name, canDemo: staff || env.DEV_LOGIN === "1" };
+  const base = { sessionId: s.id, realPersonId: person.id, realName: person.name, canDemo: admin || (onRoster && now_!.eboard) || env.DEV_LOGIN === "1" };
 
   if (s.demoMemberId && base.canDemo) {
     const demoSem = sems.find((x) => x.isDemo);
-    const [dm] = demoSem ? await db.select({ m: t.members, p: t.people }).from(t.members).innerJoin(t.people, eq(t.people.id, t.members.personId))
+    const [dm] = demoSem ? await db.select({ m: t.members, p: t.people, all: sql<number>`exists (select 1 from admin_grants a where a.person_id = ${t.people.id})` }).from(t.members).innerJoin(t.people, eq(t.people.id, t.members.personId))
       .where(and(eq(t.members.id, s.demoMemberId), eq(t.members.semesterId, demoSem.id))) : [];
     if (demoSem && dm) {
       const i = pick(await identities(db, dm.p.id), demoSem.id);
       return finish(env, db, demoClock(now), demoSem, {
         ...base, personId: dm.p.id, name: dm.p.name, netid: dm.p.netid, memberId: dm.m.id, subteamId: dm.m.subteamId, execTeamId: dm.m.execTeamId, title: dm.m.title,
-        isAdmin: false, isEboard: i.eboard, isAdvisor: i.advisor, leadOf: i.leadOf, execLeadOf: i.execLeadOf, demo: true,
+        isAdmin: false, all: !!dm.all, isEboard: i.eboard, isAdvisor: i.advisor, isNew: dm.m.isNew, leadRoles: i.leadOf, execLeadOf: i.execLeadOf, demo: true,
       });
     }
   }
 
   const real = sems.filter((x) => !x.isDemo);
-  const wanted = real.find((x) => x.id === s.viewSemesterId && (broad || rows.some((r) => r.m.semesterId === x.id)));
+  const wanted = real.find((x) => x.id === s.viewSemesterId && (admin || rows.some((r) => r.m.semesterId === x.id)));
   const sem = wanted ?? active ?? real.sort((a, b) => b.startsOn.localeCompare(a.startsOn))[0] ?? sems[0];
   if (!sem) return null;
   const i = pick(rows, sem.id);
@@ -83,14 +99,23 @@ export async function loadContext(env: Env, s: SessionRow, now: number): Promise
   return finish(env, db, now, sem, {
     ...base, personId: person.id, name: person.name, netid: person.netid,
     memberId: i.member?.id ?? null, subteamId: i.member?.subteamId ?? null, execTeamId: i.member?.execTeamId ?? null, title: i.member?.title ?? null,
-    isAdmin: admin, isEboard: staff, isAdvisor: broad && !staff,
+    isAdmin: admin, all: admin, isEboard: current && i.eboard, isAdvisor: current && i.advisor, isNew: !!i.member?.isNew,
     // A former lead looking back at an old semester sees only their own records.
-    leadOf: current || staff ? i.leadOf : [], execLeadOf: current || staff ? i.execLeadOf : [], demo: false,
+    leadRoles: current ? i.leadOf : [], execLeadOf: current ? i.execLeadOf : [], demo: false,
   });
 }
 
-async function finish(env: Env, db: Db, now: number, semester: Semester, user: User): Promise<Ctx> {
-  const rows = await db.select().from(t.featureFlags).where(eq(t.featureFlags.semesterId, semester.id));
+type Teamless = Omit<User, "leadOf" | "subteamIds" | "extraTeams">;
+async function finish(env: Env, db: Db, now: number, semester: Semester, who: Teamless): Promise<Ctx> {
+  const [rows, extra] = await db.batch([
+    db.select().from(t.featureFlags).where(eq(t.featureFlags.semesterId, semester.id)),
+    db.select({ m: t.memberSubteams.memberId, s: t.memberSubteams.subteamId }).from(t.memberSubteams).innerJoin(t.subteams, eq(t.subteams.id, t.memberSubteams.subteamId)).where(eq(t.subteams.semesterId, semester.id)),
+  ]);
+  const extraTeams = new Map<string, string[]>();
+  for (const x of extra) extraTeams.set(x.m, [...(extraTeams.get(x.m) ?? []), x.s]);
+  const subteamIds = who.memberId ? teams({ id: who.memberId, subteamId: who.subteamId }, extraTeams) : [];
+  const user: User = { ...who, extraTeams, subteamIds, leadOf: [...new Set([...who.leadRoles, ...(who.isEboard ? subteamIds : [])])],
+    execLeadOf: [...new Set([...who.execLeadOf, ...(who.isEboard && who.execTeamId ? [who.execTeamId] : [])])] };
   return { env, db, now, user, semester, readOnly: semester.status === "archived" && !semester.isDemo, flags: { ...FLAG_DEFAULTS, ...Object.fromEntries(rows.map((r) => [r.key, r.enabled])) } };
 }
 
@@ -99,22 +124,27 @@ export const todayEt = (c: { now: number }) => etDate(c.now);
 
 /* ---------- Guards ---------- */
 
-export function requireStaff(c: Ctx) { if (!isStaff(c.user)) throw forbidden("Only E-Board can do this."); }
-export function requireSeesAll(c: Ctx) { if (!seesAll(c.user)) throw forbidden("Only E-Board and advisors can see this."); }
+export function requireStaff(c: Ctx) { if (!isStaff(c.user)) throw forbidden("Only a portal admin can do this."); }
+export function requireSeesAll(c: Ctx) { if (!seesAll(c.user)) throw forbidden("Only a portal admin can see this."); }
+export function requireBoard(c: Ctx) { if (!isBoard(c.user)) throw forbidden("Only E-Board can do this."); }
+export function requireOnboarding(c: Ctx) { if (!canOnboard(c.user)) throw forbidden("Onboarding is for nEWBs and the people who run it."); }
 export function requireAdmin(c: Ctx) { if (!c.user.isAdmin) throw forbidden("Only a portal admin can do this."); }
 export function requireMember(c: Ctx): string { if (!c.user.memberId) throw forbidden("You aren't on this semester's roster."); return c.user.memberId; }
 export function requireFlag(c: Ctx, f: Flag) { if (!c.flags[f]) throw notFound("This page"); }
 
-type MemberRef = { id: string; subteamId: string | null };
-export const canReadMember = (u: User, m: MemberRef) => seesAll(u) || m.id === u.memberId || (!!m.subteamId && u.leadOf.includes(m.subteamId));
+export type MemberRef = { id: string; subteamId: string | null };
+const teams = (m: MemberRef, extra: Map<string, string[]>) => [...new Set([...(m.subteamId ? [m.subteamId] : []), ...(extra.get(m.id) ?? [])])];
+/** Every subteam a member is on. */
+export const teamsOf = (u: User, m: MemberRef) => teams(m, u.extraTeams);
+export const canReadMember = (u: User, m: MemberRef) => seesAll(u) || m.id === u.memberId || teamsOf(u, m).some((s) => readOf(u).includes(s));
 /** Scores, sign-offs, notes. Never on yourself, whatever your role. */
-export const canManageMember = (u: User, m: MemberRef) => m.id !== u.memberId && (isStaff(u) || (!!m.subteamId && u.leadOf.includes(m.subteamId)));
+export const canManageMember = (u: User, m: MemberRef) => m.id !== u.memberId && (isStaff(u) || teamsOf(u, m).some((s) => u.leadOf.includes(s)));
 export const canRunSubteam = (u: User, subteamId: string | null) => isStaff(u) || (!!subteamId && u.leadOf.includes(subteamId));
 
 export async function getMember(c: Ctx, id: string, need: "read" | "manage" = "read") {
   const [m] = await c.db.select().from(t.members).where(and(eq(t.members.id, id), eq(t.members.semesterId, c.semester.id)));
   if (!m || !canReadMember(c.user, m)) throw notFound("That member");
-  if (need === "manage" && !canManageMember(c.user, m)) throw forbidden(m.id === c.user.memberId ? "You can't act on your own record. Ask a co-lead or E-Board." : "You can't change this member's record.");
+  if (need === "manage" && !canManageMember(c.user, m)) throw forbidden(m.id === c.user.memberId ? "You can't act on your own record. Ask a co-lead or an admin." : "You can't change this member's record.");
   return m;
 }
 

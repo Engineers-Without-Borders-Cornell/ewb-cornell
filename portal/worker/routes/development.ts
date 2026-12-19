@@ -2,15 +2,18 @@ import { Hono } from "hono";
 import { z } from "zod";
 import * as D from "../access/development.ts";
 import * as O from "../access/onboarding.ts";
+import * as T from "../access/tasks.ts";
 import { type App, body, notFound, zDay, zId, zMs, zReq, zText } from "../lib/http.ts";
 import { zAttach } from "./work.ts";
+
+const zKind = z.enum(["subteam", "exec"]);
 
 export const onboardingRoutes = new Hono<App>()
   .get("/onboarding/projects", async (c) => c.json(await O.listProjects(c.var.ctx)))
   .get("/onboarding/projects/:id", async (c) => c.json(await O.projectDetail(c.var.ctx, c.req.param("id"))))
   .put("/onboarding/projects/:id", async (c) => { const id = c.req.param("id"); return c.json(await O.saveProject(c.var.ctx, id === "new" ? null : id, await body(c, z.object({ title: zReq(160), brief: zText(20000), published: z.boolean(), phases: z.array(z.object({ id: zId.optional(), title: zReq(160), brief: zText(20000), dueAt: zMs, attachments: zAttach })).max(20) })))); })
   .get("/onboarding/candidates", async (c) => c.json(await O.onboardingCandidates(c.var.ctx)))
-  .post("/onboarding/balance", async (c) => { const v = await body(c, z.object({ count: z.number().int().min(1).max(20), newOnly: z.boolean() })); return c.json(await O.suggestGroups(c.var.ctx, v.count, v.newOnly)); })
+  .post("/onboarding/balance", async (c) => { const v = await body(c, z.object({ count: z.number().int().min(1).max(20) })); return c.json(await O.suggestGroups(c.var.ctx, v.count)); })
   .put("/onboarding/projects/:id/groups", async (c) => { await O.saveGroups(c.var.ctx, c.req.param("id"), (await body(c, z.object({ groups: z.array(z.object({ id: zId.optional(), name: zReq(80), presentationAt: zMs.nullish(), memberIds: z.array(zId).max(100) })).max(20) }))).groups); return c.json({ ok: true }); })
   .get("/onboarding/projects/:id/present", async (c) => c.json(await O.presentProject(c.var.ctx, c.req.param("id"))))
   .get("/onboarding/groups/:id/updates", async (c) => c.json(await O.groupUpdatesFor(c.var.ctx, c.req.param("id"))))
@@ -29,6 +32,8 @@ export const developmentRoutes = new Hono<App>()
   .post("/development/:id/presentations", async (c) => { await D.logPresentation(c.var.ctx, c.req.param("id"), await body(c, z.object({ title: zReq(200), kind: z.enum(["presentation", "workshop"]), givenOn: zDay, score: z.number().min(0).max(5).nullable() }))); return c.json({ ok: true }); })
   .post("/development/:id/notes", async (c) => { await D.addNote(c.var.ctx, c.req.param("id"), await body(c, z.object({ body: zReq(10000), metOn: zDay, share: z.boolean() }))); return c.json({ ok: true }); })
   .put("/notes/:id/share", async (c) => { await D.shareNote(c.var.ctx, c.req.param("id"), (await body(c, z.object({ share: z.boolean() }))).share); return c.json({ ok: true }); })
-  .get("/exec/:teamId", async (c) => c.json(await D.execTeam(c.var.ctx, c.req.param("teamId"))))
-  .post("/exec/:teamId/tasks", async (c) => { await D.assignTask(c.var.ctx, c.req.param("teamId"), await body(c, z.object({ memberIds: z.array(zId).min(1).max(60), title: zReq(300), dueAt: zMs.nullable() }))); return c.json({ ok: true }); })
-  .put("/tasks/:id", async (c) => { await D.completeTask(c.var.ctx, c.req.param("id"), (await body(c, z.object({ done: z.boolean() }))).done); return c.json({ ok: true }); });
+  .get("/tasks", async (c) => c.json(await T.myTasks(c.var.ctx)))
+  .get("/tasks/team/:kind/:teamId", async (c) => c.json(await T.teamTasks(c.var.ctx, zKind.parse(c.req.param("kind")), c.req.param("teamId"))))
+  .post("/tasks/team/:kind/:teamId", async (c) => { await T.assignTask(c.var.ctx, zKind.parse(c.req.param("kind")), c.req.param("teamId"), await body(c, z.object({ memberIds: z.array(zId).min(1).max(100), title: zReq(300), details: zText(3000), dueAt: zMs.nullable() }))); return c.json({ ok: true }); })
+  .put("/tasks/:id", async (c) => { await T.finishTask(c.var.ctx, c.req.param("id"), (await body(c, z.object({ done: z.boolean() }))).done); return c.json({ ok: true }); })
+  .delete("/tasks/:id", async (c) => { await T.removeTask(c.var.ctx, c.req.param("id")); return c.json({ ok: true }); });

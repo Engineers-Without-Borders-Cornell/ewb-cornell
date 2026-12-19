@@ -25,14 +25,14 @@ export function checkInStatus(now: number, m: { startsAt: number; endsAt: number
 
 export const isLateNotice = (submittedAt: number, startsAt: number) => submittedAt > startsAt - DAY;
 
-export interface Approver { memberId: string | null; isEboard: boolean; leadOf: string[]; execLeadOf: string[] }
+export interface Approver { memberId: string | null; isAdmin: boolean; isEboard: boolean; leadOf: string[]; execLeadOf: string[] }
 /** Who may decide an excuse (or override attendance) for a meeting. Nobody may act on their own record. */
 export function canDecide(a: Approver, m: { kind: MeetingKind; subteamId: string | null; execTeamId: string | null }, subjectMemberId: string): boolean {
   if (a.memberId === subjectMemberId) return false;
-  if (a.isEboard) return true;
+  if (a.isAdmin) return true;
   if (m.kind === "subteam") return !!m.subteamId && a.leadOf.includes(m.subteamId);
   if (m.kind === "exec") return !!m.execTeamId && a.execLeadOf.includes(m.execTeamId);
-  return false;
+  return a.isEboard;
 }
 
 /* ---------- Deliverables ---------- */

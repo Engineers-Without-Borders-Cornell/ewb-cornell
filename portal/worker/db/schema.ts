@@ -47,6 +47,11 @@ export const memberRoles = sqliteTable("member_roles", {
   memberId: text().notNull().references(() => members.id), role: text().$type<Role>().notNull(), scopeId: text().notNull().default(""),
 }, (t) => [primaryKey({ columns: [t.memberId, t.role, t.scopeId] })]);
 
+/** Subteams beyond the main one in members.subteam_id. They give access and work; only the main subteam counts toward grades and absence limits. */
+export const memberSubteams = sqliteTable("member_subteams", {
+  memberId: text().notNull().references(() => members.id), subteamId: text().notNull().references(() => subteams.id),
+}, (t) => [primaryKey({ columns: [t.memberId, t.subteamId] }), index("member_subteams_team").on(t.subteamId)]);
+
 export const sessions = sqliteTable("sessions", {
   id: id(), tokenHash: text().notNull(), personId: text().notNull().references(() => people.id),
   createdAt: at().notNull(), refreshedAt: at().notNull(), expiresAt: at().notNull(), revokedAt: at(),
@@ -195,7 +200,15 @@ export const checkinNotes = sqliteTable("checkin_notes", {
 export const execTasks = sqliteTable("exec_tasks", {
   id: id(), execTeamId: text().notNull().references(() => execTeams.id), memberId: text().notNull().references(() => members.id),
   title: text().notNull(), dueAt: at(), completedAt: at(), completedBy: text(),
+  details: text(), assignedBy: text(), assignerPersonId: text(),
 }, (t) => [index("tasks_team").on(t.execTeamId, t.dueAt), index("tasks_member").on(t.memberId)]);
+
+/** Same shape as exec tasks, but these never feed a grade, so people tick off their own. */
+export const subteamTasks = sqliteTable("subteam_tasks", {
+  id: id(), subteamId: text().notNull().references(() => subteams.id), memberId: text().notNull().references(() => members.id),
+  title: text().notNull(), dueAt: at(), completedAt: at(), completedBy: text(),
+  details: text(), assignedBy: text(), assignerPersonId: text(),
+}, (t) => [index("subteam_tasks_team").on(t.subteamId, t.dueAt), index("subteam_tasks_member").on(t.memberId)]);
 
 /* ---------- Canvas and gradebook ---------- */
 

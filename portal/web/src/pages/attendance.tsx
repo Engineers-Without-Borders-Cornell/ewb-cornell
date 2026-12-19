@@ -20,7 +20,7 @@ export function HistoryTable({ history, onMakeup }: { history: History[]; onMake
 export function MyAttendancePage() {
   const q = useApi<MyAttendance>("/attendance/me"), [ask, setAsk] = useState(false), [form, setForm] = useState<History | null>(null);
   const pull = useSend((id: string) => api(`/excuses/${id}/withdraw`, { method: "POST" }), "Request withdrawn.");
-  return <Page title="Attendance" lead="Only unexcused absences use up your allowance. Arriving late doesn't." actions={<><LinkButton to="/checkin">Check in</LinkButton><Button kind="plain" onClick={() => setAsk(true)}>Request an excuse</Button></>}><Load q={q}>{(d) => <>
+  return <Page title="Attendance" lead="Only unexcused absences use up your allowance." actions={<><LinkButton to="/checkin">Check in</LinkButton><Button kind="plain" onClick={() => setAsk(true)}>Request an excuse</Button></>}><Load q={q}>{(d) => <>
     <LimitCards limits={d.limits} />
     {d.excuses.length > 0 && <Card title="Your excuse requests"><ul className="divide-y divide-line border-t border-line">{d.excuses.map((e) => <li key={e.id} className="flex flex-wrap items-start justify-between gap-2 py-3"><div><p className="font-medium">{e.meeting} <span className="text-sm font-normal text-muted">{fmt(e.startsAt)}</span></p><p className="text-sm text-muted">{EXCUSE_LABEL[e.category]}: {e.details}</p>{e.decisionNote && <p className="mt-1 text-sm">Note: {e.decisionNote}</p>}</div><div className="flex items-center gap-2"><ExcuseBadge s={e.status} />{e.status === "pending" && <Button small kind="quiet" onClick={() => pull.mutate(e.id)}>Withdraw</Button>}</div></li>)}</ul></Card>}
     <Card title="History"><HistoryTable history={d.history} onMakeup={setForm} /></Card>
@@ -52,9 +52,9 @@ function MakeupForm({ h, onClose }: { h: History; onClose: () => void }) {
 
 export function LeadAttendance() {
   const me = useMe(), u = me.user, now = useNow(), [params, setParams] = useSearchParams(), tab = params.get("tab") ?? "meetings", setTab = (t: string) => setParams(t === "meetings" ? {} : { tab: t }), [edit, setEdit] = useState<Meeting | "new" | null>(null), [old, setOld] = useState(false);
-  const q = useApi<Meeting[]>("/meetings"), canAdd = !me.readOnly && (u.isStaff || u.isLead || u.execLeadOf.length > 0), team = (m: Meeting) => me.subteams.find((s) => s.id === m.subteamId)?.name ?? me.execTeams.find((s) => s.id === m.execTeamId)?.name ?? KIND_LABEL[m.kind];
+  const q = useApi<Meeting[]>("/meetings"), canAdd = !me.readOnly && (u.isBoard || u.isLead || u.execLeadOf.length > 0), team = (m: Meeting) => me.subteams.find((s) => s.id === m.subteamId)?.name ?? me.execTeams.find((s) => s.id === m.execTeamId)?.name ?? KIND_LABEL[m.kind];
   return <Page title="Meetings" lead="Run attendance, decide excuses and see who has been coming." actions={canAdd && <Button onClick={() => setEdit("new")}>Add meetings</Button>}>
-    <Tabs value={tab} onChange={setTab} tabs={[["meetings", "Meetings"], ["grid", "Attendance grid"], ["excuses", "Excuses"], ...(u.seesAll ? [["makeups", "Make-up forms"], ["turnout", "Turnout"]] as [string, string][] : [])]} />
+    <Tabs value={tab} onChange={setTab} tabs={[["meetings", "Meetings"], ["grid", "Attendance grid"], ...(u.isBoard || u.isLead || u.execLeadOf.length ? [["excuses", "Excuses"]] as [string, string][] : []), ...(u.isBoard ? [["makeups", "Make-up forms"]] as [string, string][] : []), ...(u.seesAll ? [["turnout", "Turnout"]] as [string, string][] : [])]} />
     {tab === "meetings" && <Load q={q}>{(all) => { const mine = all.filter((m) => m.canRun || u.seesAll), live = mine.filter((m) => m.endsAt > now), done = mine.filter((m) => m.endsAt <= now).reverse(), list = old ? done : live;
       return <Card title={old ? "Past meetings" : "Now and next"} actions={<Button small kind="quiet" onClick={() => setOld(!old)}>{old ? "Show upcoming" : `Show past (${done.length})`}</Button>}>{list.length ? <ul className="divide-y divide-line border-t border-line">{list.slice(0, old ? 60 : 25).map((m) => { const on = now >= m.startsAt - 10 * MIN && now < m.endsAt; return <li key={m.id} className="flex flex-wrap items-center gap-x-3 gap-y-2 py-3"><div className="min-w-48 flex-1"><Link to={`/lead/attendance/${m.id}`} className={cx("font-medium text-brand-ink underline-offset-4 hover:underline", m.cancelled && "line-through")}>{m.title}</Link><p className="text-sm text-muted">{team(m)}, {fmt(m.startsAt)}</p></div>{m.cancelled ? <Badge>Cancelled</Badge> : on ? <Badge tone="good">On now</Badge> : old && !m.sessionId && <Badge tone="warn" icon={IconAlertTriangle}>No attendance taken</Badge>}{m.recorded ? <span className="text-sm tabular-nums">{m.finalizedAt ? `${m.attended} of ${m.recorded} came` : `${m.attended} checked in`}</span> : null}{m.canRun && !me.readOnly && <Button small kind="quiet" onClick={() => setEdit(m)} aria-label={`Edit ${m.title}`}>Edit</Button>}</li>; })}</ul> : <Empty>No meetings here yet.</Empty>}</Card>; }}</Load>}
     {tab === "grid" && <Grid />}{tab === "excuses" && <Excuses />}{tab === "makeups" && <Makeups />}{tab === "turnout" && <Turnout />}
@@ -62,7 +62,7 @@ export function LeadAttendance() {
 }
 
 function MeetingForm({ meeting: m, onClose }: { meeting: Meeting | null; onClose: () => void }) {
-  const me = useMe(), u = me.user, kinds = (["gbody", "subteam", "lead", "exec"] as MeetingKind[]).filter((k) => u.isStaff || (k === "subteam" && u.isLead) || (k === "exec" && u.execLeadOf.length)), subs = me.subteams.filter((s) => s.active && (u.isStaff || u.leadOf.includes(s.id))), execs = me.execTeams.filter((s) => u.isStaff || u.execLeadOf.includes(s.id));
+  const me = useMe(), u = me.user, kinds = (["gbody", "subteam", "lead", "exec"] as MeetingKind[]).filter((k) => u.isStaff || (u.isBoard && (k === "gbody" || k === "lead")) || (k === "subteam" && u.isLead) || (k === "exec" && u.execLeadOf.length)), subs = me.subteams.filter((s) => s.active && (u.isStaff || u.leadOf.includes(s.id))), execs = me.execTeams.filter((s) => u.isStaff || u.execLeadOf.includes(s.id));
   const start = m?.startsAt ?? etToMs(`${me.semester.startsOn > etDate(me.now) ? me.semester.startsOn : etDate(me.now)}T17:00`);
   const [v, set] = useState({ kind: m?.kind ?? kinds[0]!, teamId: m?.subteamId ?? m?.execTeamId ?? "", title: m?.title ?? "", start: msToEtInput(start), mins: m ? Math.round((m.endsAt - m.startsAt) / MIN) : 60, location: m?.location ?? "", slidesUrl: m?.slidesUrl ?? "", breakoutTopic: m?.breakoutTopic ?? "", repeat: false, until: me.semester.endsOn, every: "1", skip: "", geo: m?.geoLat != null ? `${m.geoLat}, ${m.geoLng}` : "", radius: m?.geoRadiusM ?? 150 });
   const teams = v.kind === "subteam" ? subs : v.kind === "exec" ? execs : [], teamId = v.teamId || teams[0]?.id || "", startsAt = etToMs(v.start), [lat, lng] = v.geo.split(",").map((x) => Number(x.trim()));
@@ -103,7 +103,7 @@ function MarkForm({ id, row, onClose }: { id: string; row: Roster["rows"][number
 
 function Grid() {
   const me = useMe(), u = me.user, opts: [string, string][] = [];
-  const subs = me.subteams.filter((s) => u.seesAll || u.leadOf.includes(s.id)), execs = me.execTeams.filter((s) => u.seesAll || u.execLeadOf.includes(s.id));
+  const subs = me.subteams.filter((s) => u.seesAll || u.readOf.includes(s.id)), execs = me.execTeams.filter((s) => u.seesAll || u.execLeadOf.includes(s.id));
   for (const s of subs) opts.push([`subteam:${s.id}`, `${s.name}: subteam meetings`], [`gbody:${s.id}`, `${s.name}: G-Body`]);
   if (u.seesAll) opts.push(["lead:", "Lead meetings"]);
   for (const s of execs) opts.push([`exec:${s.id}`, `${s.name}: exec team meetings`]);

@@ -9,7 +9,7 @@ import type { Env } from "../env.ts";
 import { newId } from "../lib/crypto.ts";
 import { bad, conflict, forbidden, notFound, tooBig } from "../lib/http.ts";
 import { storage } from "../lib/storage.ts";
-import { canReadMember, type Ctx, isLead, requireSeesAll, seesAll } from "./context.ts";
+import { canOnboard, canReadMember, type Ctx, readOf, requireSeesAll, runsOnboarding, seesAll, teamsOf } from "./context.ts";
 
 const F = t.files, A = t.attachments;
 const GB = 1024 ** 3;
@@ -30,7 +30,7 @@ export async function beginUpload(c: Ctx, v: { filename: string; size: number })
   if (!type) throw bad("That file type isn't allowed. Use PDF, images, video, Office files, DWG, DXF or ZIP.");
   if (v.size > MAX_FILE) throw tooBig("Files can be up to 100 MB. Share a Google Drive link for anything bigger.");
   const use = await usage(c.db, c.env);
-  if (use.bytes + v.size > use.capBytes) throw conflict("The portal's storage is full. Tell E-Board, and share a Google Drive link for now.");
+  if (use.bytes + v.size > use.capBytes) throw conflict("The portal's storage is full. Tell an admin, and share a Google Drive link for now.");
   const { key, state } = await store.begin(v.filename, type.mime, v.size), id = newId(c.now);
   await c.db.insert(F).values({ id, semesterId: c.semester.id, ownerMemberId: c.user.memberId, ownerPersonId: c.user.personId, provider: store.name, storageKey: key, uploadState: { next: 0, state }, filename: v.filename, mime: type.mime, size: v.size, status: "uploading", createdAt: c.now });
   return { id, partSize: PART_SIZE, parts: Math.ceil(v.size / PART_SIZE) };
@@ -58,9 +58,11 @@ export async function uploadPart(c: Ctx, id: string, n: number, data: ArrayBuffe
 async function canReadEntity(c: Ctx, type: AttachTo, id: string): Promise<boolean> {
   const u = c.user, sem = c.semester.id;
   if (type === "submission") {
-    const [s] = await c.db.select({ id: t.members.id, subteamId: t.members.subteamId, status: t.submissions.status }).from(t.submissions).innerJoin(t.members, eq(t.members.id, t.submissions.memberId)).where(and(eq(t.submissions.id, id), eq(t.members.semesterId, sem)));
+    const [s] = await c.db.select({ id: t.members.id, subteamId: t.members.subteamId, status: t.submissions.status, forTeam: t.deliverables.subteamId }).from(t.submissions).innerJoin(t.deliverables, eq(t.deliverables.id, t.submissions.deliverableId)).innerJoin(t.members, eq(t.members.id, t.submissions.memberId)).where(and(eq(t.submissions.id, id), eq(t.members.semesterId, sem)));
     // Subteam-mates can open finished work, but not drafts, and never scores or feedback.
-    return !!s && (canReadMember(u, s) || (s.status !== "draft" && !!u.subteamId && s.subteamId === u.subteamId));
+    if (!s || s.id === u.memberId || seesAll(u)) return !!s;
+    if (s.forTeam && !u.subteamIds.includes(s.forTeam) && !readOf(u).includes(s.forTeam)) return false;
+    return canReadMember(u, s) || (s.status !== "draft" && teamsOf(u, s).some((x) => u.subteamIds.includes(x)));
   }
   if (type === "checklist" || type === "canvas") {
     const [s] = type === "checklist"
@@ -68,13 +70,14 @@ async function canReadEntity(c: Ctx, type: AttachTo, id: string): Promise<boolea
       : await c.db.select({ id: t.members.id, subteamId: t.members.subteamId }).from(t.members).where(and(eq(t.members.id, id.split(":")[1] ?? ""), eq(t.members.semesterId, sem)));
     return !!s && canReadMember(u, s);
   }
+  if (!canOnboard(u)) return false;
   if (type === "phase") {
     const [p] = await c.db.select({ ok: t.onboardingProjects.published }).from(t.onboardingPhases).innerJoin(t.onboardingProjects, eq(t.onboardingProjects.id, t.onboardingPhases.projectId)).where(and(eq(t.onboardingPhases.id, id), eq(t.onboardingProjects.semesterId, sem)));
-    return !!p && (p.ok || seesAll(u));
+    return !!p && (p.ok || runsOnboarding(u) || u.isAdvisor);
   }
   const [g] = await c.db.select({ groupId: t.onboardingGroups.id }).from(t.groupUpdates).innerJoin(t.onboardingGroups, eq(t.onboardingGroups.id, t.groupUpdates.groupId)).innerJoin(t.onboardingProjects, eq(t.onboardingProjects.id, t.onboardingGroups.projectId)).where(and(eq(t.groupUpdates.id, id), eq(t.onboardingProjects.semesterId, sem)));
   if (!g) return false;
-  if (seesAll(u) || isLead(u)) return true;
+  if (runsOnboarding(u) || u.isAdvisor) return true;
   const [me] = u.memberId ? await c.db.select().from(t.onboardingGroupMembers).where(and(eq(t.onboardingGroupMembers.groupId, g.groupId), eq(t.onboardingGroupMembers.memberId, u.memberId))) : [];
   return !!me;
 }

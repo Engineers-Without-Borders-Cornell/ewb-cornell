@@ -10,14 +10,14 @@ import { Home } from "./pages/home.tsx";
 import { Login } from "./pages/login.tsx";
 
 const page = <K extends string>(load: () => Promise<Record<K, React.ComponentType>>, name: K) => lazy(async () => ({ default: (await load())[name] }));
-const attendance = () => import("./pages/attendance.tsx"), work = () => import("./pages/work.tsx"), onb = () => import("./pages/onboarding.tsx"), dev = () => import("./pages/development.tsx"), grades = () => import("./pages/grades.tsx"), admin = () => import("./pages/admin.tsx"), present = () => import("./pages/present.tsx"), progress = () => import("./pages/progress.tsx");
+const attendance = () => import("./pages/attendance.tsx"), work = () => import("./pages/work.tsx"), onb = () => import("./pages/onboarding.tsx"), dev = () => import("./pages/development.tsx"), grades = () => import("./pages/grades.tsx"), admin = () => import("./pages/admin.tsx"), present = () => import("./pages/present.tsx"), progress = () => import("./pages/progress.tsx"), tasks = () => import("./pages/tasks.tsx");
 const R: [string, React.ComponentType][] = [
   ["/attendance", page(attendance, "MyAttendancePage")], ["/lead/attendance", page(attendance, "LeadAttendance")], ["/lead/attendance/:id", page(attendance, "MeetingPage")], ["/admin/at-risk", page(attendance, "AtRisk")],
   ["/work", page(work, "WorkList")], ["/work/:id", page(work, "WorkDetail")], ["/lead/review", page(work, "ReviewQueue")],
   ["/onboarding/team", page(onb, "TeamOnboarding")], ["/onboarding/subteam", page(onb, "SubteamOnboarding")],
-  ["/development", page(dev, "MyDevelopment")], ["/lead/members", page(dev, "Members")], ["/lead/members/:id", page(dev, "MemberPage")], ["/exec", page(dev, "ExecPage")],
+  ["/development", page(dev, "MyDevelopment")], ["/lead/members", page(dev, "Members")], ["/lead/members/:id", page(dev, "MemberPage")],
   ["/canvas", page(grades, "CanvasPage")], ["/grades", page(grades, "MyGrades")], ["/lead/scores", page(grades, "Gradebook")], ["/lead/surveys", page(grades, "Surveys")],
-  ["/lead/progress", page(progress, "Tracker")], ["/lead/slides", page(progress, "SlideGenerator")],
+  ["/tasks", page(tasks, "MyTasks")], ["/lead/tasks", page(tasks, "TeamTasks")], ["/lead/progress", page(progress, "Tracker")], ["/lead/slides", page(progress, "SlideGenerator")],
   ["/admin/roster", page(admin, "Roster")], ["/admin/semester", page(admin, "SemesterPage")], ["/admin/operations", page(admin, "Operations")], ["/admin/audit", page(admin, "AuditLog")],
 ];
 const PresentSession = page(present, "PresentSession"), PresentWeek = page(present, "PresentWeek"), PresentOnboarding = page(present, "PresentOnboarding");
@@ -48,21 +48,21 @@ const places = (me: Me): { label: string; icon: Icon; tabs: Item[] }[] => {
   return ([
     { label: "Home", icon: IconHome, tabs: [["/", "Home", true]] },
     { label: "Attendance", icon: IconCalendarCheck, tabs: [["/attendance", "Attendance", f.attendance && own]] },
-    { label: "Work", icon: IconFileText, tabs: [["/work", "Deliverables", f.deliverables], ["/canvas", "Canvas", f.canvas]] },
-    { label: "Onboarding", icon: IconChecklist, tabs: [["/onboarding/team", "Team project", f.onboarding], ["/onboarding/subteam", "Subteam checklist", f.onboarding && (!!u.subteamId || u.seesAll)]] },
+    { label: "Work", icon: IconFileText, tabs: [["/work", "Deliverables", f.deliverables], ["/tasks", "Tasks", f.development && own], ["/canvas", "Canvas", f.canvas]] },
+    { label: "Onboarding", icon: IconChecklist, tabs: [["/onboarding/team", "Team project", f.onboarding && u.canOnboard], ["/onboarding/subteam", "Subteam checklist", f.onboarding && u.canOnboard && (u.subteamIds.length > 0 || u.seesAll)]] },
     { label: "Standing", icon: IconCertificate, tabs: [["/grades", "Standing", own], ["/development", "Development", f.development && own]] },
   ] as { label: string; icon: Icon; tabs: Item[] }[]).map((p) => ({ ...p, tabs: p.tabs.filter((t) => t[2]) })).filter((p) => p.tabs.length);
 };
-/** What leads and E-Board run. Listed on one page so it never crowds the menu. */
+/** What leads, E-Board and admins run. Listed on one page so it never crowds the menu. */
 const manage = (me: Me) => {
-  const u = me.user, f = me.flags, lead = u.isLead || u.seesAll, exec = u.execLeadOf.length > 0;
+  const u = me.user, f = me.flags, lead = u.isLead || u.seesAll, reads = u.oversees, meets = u.isBoard || reads || u.execLeadOf.length > 0;
   return ([
-    ["Your team", [["/lead/progress", "Project tracker", "The weekly snapshot, due Saturdays at 11:59 PM", lead], ["/lead/slides", "Subteam Slide Generator for GBody", "Turn a week into a PowerPoint slide", lead], ["/lead/attendance", "Meetings", "Run check-in, decide excuses, see who came", f.attendance && (lead || exec)], ["/lead/review", "Review work", "Submissions waiting for feedback", f.deliverables && lead], ["/lead/members", "Members", "One person's attendance, standing and notes", f.development && lead], ["/lead/scores", "Scores", "Weekly effort and subteam evaluations", f.gradebook && lead], ["/lead/surveys", "Surveys", "Record who finished each one", lead], ["/exec", "Exec teams", "Assign tasks and mark them complete", f.development && (exec || u.seesAll)]]],
-    ["E-Board", [["/admin/at-risk", "At risk", "People close to an absence limit", u.seesAll && f.attendance], ["/admin/roster", "Roster", "Who can sign in, and as what", u.seesAll], ["/admin/semester", "Semester settings", "Dates, rules and what's turned on", u.isStaff], ["/admin/operations", "Exports and backups", "Downloads, storage and the weekly backup", u.seesAll], ["/admin/audit", "Audit log", "Every change, and who made it", u.seesAll]]],
+    ["Your team", [["/lead/progress", "Project tracker", "The weekly snapshot, due Saturdays at 11:59 PM", lead], ["/lead/tasks", "Assign tasks", "Give subteam and exec team work to people", f.development && (lead || u.execAssign.length > 0)], ["/lead/slides", "Subteam Slide Generator for GBody", "Turn a week into a PowerPoint slide", lead], ["/lead/attendance", "Meetings", "Run check-in, decide excuses, see who came", f.attendance && meets], ["/lead/review", "Review work", "Submissions waiting for feedback", f.deliverables && lead], ["/lead/members", "Members", "One person's attendance, standing and notes", f.development && reads], ["/lead/scores", "Scores", "Weekly effort and subteam evaluations", f.gradebook && reads], ["/lead/surveys", "Surveys", "Record who finished each one", lead]]],
+    ["Admin", [["/admin/at-risk", "At risk", "People close to an absence limit", u.seesAll && f.attendance], ["/admin/roster", "Roster", "Who can sign in, and as what", u.seesAll], ["/admin/semester", "Semester settings", "Dates, rules and what's turned on", u.isStaff], ["/admin/operations", "Exports and backups", "Downloads, storage and the weekly backup", u.seesAll], ["/admin/audit", "Audit log", "Every change, and who made it", u.seesAll]]],
   ] as [string, [string, string, string, boolean][]][]).map(([t, l]) => [t, l.filter((x) => x[3])] as const).filter(([, l]) => l.length);
 };
 const at = (path: string, to: string) => (to === "/" ? path === "/" : path === to || path.startsWith(`${to}/`));
-const UP: [RegExp, string, string][] = [[/^\/work\/./, "/work", "Deliverables"], [/^\/lead\/members\/./, "/lead/members", "Members"], [/^\/lead\/attendance\/./, "/lead/attendance", "Meetings"], [/^\/checkin/, "/attendance", "Attendance"], [/^\/(lead|admin|exec)/, "/manage", "Manage"]];
+const UP: [RegExp, string, string][] = [[/^\/work\/./, "/work", "Deliverables"], [/^\/lead\/members\/./, "/lead/members", "Members"], [/^\/lead\/attendance\/./, "/lead/attendance", "Meetings"], [/^\/checkin/, "/attendance", "Attendance"], [/^\/(lead|admin)/, "/manage", "Manage"]];
 
 function Manage() {
   const me = useMe();
@@ -94,7 +94,7 @@ function Shell({ children }: { children: React.ReactNode }) {
 function Account({ onClose, onDemo }: { onClose: () => void; onDemo: () => void }) {
   const me = useMe(), u = me.user, real = me.semesters.filter((s) => !s.isDemo), swap = useSend((id: string) => api("/me/semester", { body: { id } }));
   const row = "flex min-h-12 w-full items-center border-t border-line text-left hover:text-brand-ink";
-  return <Dialog title={u.name} onClose={onClose}><p className="-mt-3 mb-5 text-sm text-muted">{u.title ?? (u.isAdmin ? "Portal admin" : u.isAdvisor ? "Advisor" : u.isLead ? "Subteam lead" : me.subteams.find((s) => s.id === u.subteamId)?.name ?? "Member")}, {me.semester.name}</p>
+  return <Dialog title={u.name} onClose={onClose}><p className="-mt-3 mb-5 text-sm text-muted">{u.title ?? (u.isAdmin ? "Portal admin" : u.isAdvisor ? "Advisor" : u.isNew ? "nEWB" : me.subteams.filter((s) => u.subteamIds.includes(s.id)).map((s) => s.name).join(" and ") || "Member")}, {me.semester.name}</p>
     {!u.demo && real.length > 1 && <div className="mb-5"><Field label="Semester">{(p) => <Select {...p} value={me.semester.id} onChange={(v) => swap.mutate(v)} options={real.map((s) => [s.id, `${s.name}${s.status === "active" ? "" : ` (${s.status})`}`] as const)} />}</Field></div>}
     {u.canDemo && <button className={row} onClick={onDemo}>{u.demo ? "Switch demo person" : "Open demo mode"}</button>}
     <a className={row} href="https://ewbcornell.org">Go to ewbcornell.org</a>
@@ -109,11 +109,11 @@ function Bell() {
 }
 
 function DemoPicker({ onClose }: { onClose: () => void }) {
-  const q = useApi<{ id: string; name: string; title: string | null; subteam: string | null; roles: string; course: string }[]>("/demo/people"), [find, setFind] = useState("");
+  const q = useApi<{ id: string; name: string; title: string | null; subteam: string | null; roles: string; course: string; isNew: boolean; isAdmin: boolean }[]>("/demo/people"), [find, setFind] = useState("");
   const go = useSend((memberId: string) => api("/demo", { body: { memberId } }));
-  const role = (p: { roles: string; title: string | null; course: string }) => p.title ?? (p.course === "1400" ? "New member (ENGRG 1400)" : "Member");
+  const role = (p: { title: string | null; isNew: boolean; isAdmin: boolean }) => `${p.title ?? (p.isNew ? "nEWB" : "Member")}${p.isAdmin ? ", portal admin" : ""}`;
   return <Dialog title="Demo mode" onClose={onClose}><Notice>See the portal as anyone in an invented Fall 2026 semester. It's always partway through a Monday G-Body, and nothing you do touches real members.</Notice>
     <input className="input my-3" aria-label="Find a person" placeholder="Find by name, role or subteam" value={find} onChange={(e) => setFind(e.target.value)} />
-    <Load q={q}>{(list) => { const rank = (p: { roles: string; title: string | null }) => (p.roles.includes("eboard") ? 0 : p.roles.includes("subteam_lead") ? 1 : p.roles.includes("advisor") ? 2 : 3);
+    <Load q={q}>{(list) => { const rank = (p: { roles: string; isAdmin: boolean; isNew: boolean }) => (p.isAdmin ? -1 : p.roles.includes("eboard") ? 0 : p.roles.includes("subteam_lead") ? 1 : p.roles.includes("advisor") ? 2 : p.isNew ? 3 : 4);
       return <ul className="max-h-80 divide-y divide-line overflow-y-auto">{list.filter((p) => `${p.name} ${role(p)} ${p.subteam}`.toLowerCase().includes(find.toLowerCase())).sort((a, b) => rank(a) - rank(b)).map((p) => <li key={p.id}><button className="block min-h-12 w-full py-3 text-left hover:text-brand-ink" onClick={() => go.mutate(p.id, { onSuccess: onClose })}><span className="font-medium">{p.name}</span><span className="block text-sm text-muted">{role(p)}{p.subteam ? `, ${p.subteam}` : ""}</span></button></li>)}</ul>; }}</Load></Dialog>;
 }

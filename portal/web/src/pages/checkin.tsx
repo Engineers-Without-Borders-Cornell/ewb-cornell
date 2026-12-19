@@ -30,7 +30,7 @@ export function CheckIn() {
   if (done) {
     const late = done.status === "late", ok = late || done.status === "present";
     return <div role="status" className={cx("mx-auto max-w-md rounded-2xl p-8 text-center text-white", !ok ? "bg-muted" : late ? "bg-warn" : "bg-good")}>{late ? <IconClock size={96} className="mx-auto" aria-hidden /> : <IconCircleCheckFilled size={96} className="mx-auto" aria-hidden />}
-      <p className="mt-4 font-display text-4xl leading-tight">{!ok ? `Marked ${done.status}` : done.already ? "You're already checked in" : late ? "Checked in, late" : "You're checked in"}</p><p className="mt-3 text-xl">{done.name}</p><p className="text-lg">{done.meeting}</p><p className="mt-1">{fmt(done.at)}</p>{late && <p className="mt-3 text-sm">Arriving late doesn't count as an absence.</p>}<Link to="/" className="mt-6 inline-block font-semibold underline">Go to Home</Link></div>;
+      <p className="mt-4 font-display text-4xl leading-tight">{!ok ? `Marked ${done.status}` : done.already ? "You're already checked in" : late ? "Checked in, late" : "You're checked in"}</p><p className="mt-3 text-xl">{done.name}</p><p className="text-lg">{done.meeting}</p><p className="mt-1">{fmt(done.at)}</p><Link to="/" className="mt-6 inline-block font-semibold underline">Go to Home</Link></div>;
   }
   return <Page title="Check in" lead="Point your phone's camera at the code on the screen. Or type the six characters shown beside it.">
     {err && <Notice tone="bad" title="Not checked in">{err}</Notice>}

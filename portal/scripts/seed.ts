@@ -168,6 +168,14 @@ fall.subs.forEach((sub, i) => (([["Join the subteam Slack channel", "done"], [["
 add("notifications", { id: id("ntf"), memberId: P[40]!.id, kind: "deliverable", title: "New deliverable for this week", link: "/work", dedupeKey: "seed1", readAt: null, at: now - 4 * HOUR });
 add("notifications", { id: id("ntf"), memberId: P[0]!.id, kind: "digest", title: "Weekly digest: see who is at risk on attendance", link: "/admin/at-risk", dedupeKey: "seed2", readAt: null, at: now - 8 * HOUR });
 
+/* Who sees what: the Secretary is a portal admin in the demo, one E-Board member is on two subteams, and everyone has a few subteam tasks. */
+add("admin_grants", { personId: out.members!.find((m) => m.id === P[0]!.id)!.personId, grantedBy: "seed", at: 0 });
+for (const [p, sub] of [[P[2]!, 4], [P[16]!, 0]] as const) add("member_subteams", { memberId: p.id, subteamId: fall.subs[sub] });
+for (const p of active) ["Bring your laptop charger and notes to the next meeting", "Read through last week's slides", work[p.sub!]!].forEach((title, i) => {
+  const due = at(["2026-10-19", "2026-10-23", "2026-10-30"][i]!, "23:59"), done = i < 2 && rnd() < p.quality;
+  add("subteam_tasks", { id: id("stk"), subteamId: fall.subs[p.sub!], memberId: p.id, title, details: i === 2 ? "Share what you have with the subteam before you call it finished." : null, dueAt: due, completedAt: done ? due - DAY : null, completedBy: done ? p.name : null, assignedBy: "Subteam lead", assignerPersonId: null });
+});
+
 if (!isRemote) { add("people", { id: "seed_local_admin", netid: "local0", loginEmail: "local0@demo.invalid", name: "Local Admin" }); add("admin_grants", { personId: "seed_local_admin", grantedBy: "seed", at: 0 }); }
 
 const order = ["semesters", "people", "subteams", "exec_teams", "members", "member_roles", "admin_grants"];

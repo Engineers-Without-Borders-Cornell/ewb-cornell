@@ -4,8 +4,8 @@ import { etDate } from "../../shared/time.ts";
 import { rawStmt, runAll } from "../db/index.ts";
 import * as t from "../db/schema.ts";
 import { newId } from "../lib/crypto.ts";
-import { bad, forbidden, notFound } from "../lib/http.ts";
-import { audit, type Ctx, isLead, requireMember, requireSeesAll, requireStaff, seesAll } from "./context.ts";
+import { bad, notFound } from "../lib/http.ts";
+import { audit, type Ctx, oversees, requireMember, requireSeesAll, requireStaff, seesAll } from "./context.ts";
 import { type AttachInput, attachmentsOf, replaceAttachments } from "./files.ts";
 import { allGrades } from "./grades.ts";
 import { managedBy, notAdvisor } from "./scope.ts";
@@ -75,7 +75,7 @@ export const csvAdapter: CanvasAdapter = {
 };
 
 export async function canvasList(c: Ctx) {
-  const leads = seesAll(c.user) || isLead(c.user), me = c.user.memberId ?? "";
+  const leads = oversees(c.user), me = c.user.memberId ?? "";
   const [assignments, mine, members, all, imports] = await c.db.batch([
     c.db.select().from(A).where(eq(A.semesterId, c.semester.id)).orderBy(asc(A.sort)),
     c.db.select().from(K).where(eq(K.memberId, me)),
@@ -99,7 +99,7 @@ export async function selfReport(c: Ctx, assignmentId: string, v: { done: boolea
 }
 
 export async function exportGradebook(c: Ctx) {
-  if (!seesAll(c.user)) throw forbidden("Only E-Board can export the gradebook.");
+  requireSeesAll(c);
   const rows = await allGrades(c), keys = ["gbody", "subteam", "participation", "surveys", "evaluations", "reflections", "deliverables"], parts = ["quality", "responsiveness", "presentations", "effort"];
   const get = (ls: { key: string; earned: number | null }[], k: string) => ls.find((l) => l.key === k)?.earned ?? null;
   return { filename: `gradebook-${c.semester.name.toLowerCase().replaceAll(" ", "-")}-${etDate(c.now)}.csv`, csv: toCsv([
