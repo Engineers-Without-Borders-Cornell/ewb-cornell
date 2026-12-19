@@ -284,3 +284,18 @@ Two traps:
 - **Storage:** the Drive's 15 GB is shared with the club's Gmail. The portal stops taking uploads at 12 GB (`STORAGE_CAP_GB`).
 - **Rotating codes slow down sharing but can't prevent it.** Someone in the room could forward the link within about 40 seconds. Device flags, the headcount on the screen and the optional location check are there to catch that.
 - **Computed standings are an estimate.** Canvas and the faculty advisor decide the grade.
+
+## Issue tracker (Linear-style)
+
+Under **Work → Issues**, behind the `tickets` feature flag. Each subteam's leads turn it on under **Issues → (subteam) → Settings** and pick a key like `SWD`.
+
+- **Issues:** `SWD-12` IDs, statuses (editable workflow), priority, assignee, labels, estimates, due dates, sub-issues, blocks / blocked by / related / duplicate, comments, files, history. Members' new issues land in **Triage**; leads' go to Todo.
+- **Views:** list or board (drag to change status, assignee, priority, project or cycle), filters, grouping, ordering, saved views (personal or shared), templates.
+- **Cycles, projects, roadmap:** weekly cycles (Monday to Sunday, New York time) with a burn-up chart; unfinished issues roll to the next cycle on the 5-minute cron. Projects have milestones and show on a timeline.
+- **Keyboard:** Ctrl K / ⌘K search and commands; `C` new issue; `J`/`K` move; `Enter` open; `X` select; `S` `P` `A` `L` `E` change status, priority, assignee, labels, estimate; `I` assign to me; `/` filter; `?` help.
+- **Cycles replace deliverables (optional, per subteam):** each current or upcoming cycle gets a normal weekly deliverable. Members press **Submit cycle**, which submits a snapshot of their issues; leads review and score it on **Review work** as usual, so the gradebook is unchanged. Turning it off hides only upcoming cycle deliverables nobody has submitted.
+- **Linear import:** Settings → Import from Linear. Paste a personal API key (used for that import only, never stored), pick the Linear team, and it pages through issues, statuses, labels, projects, cycles, sub-issues and comments. Re-running updates instead of duplicating. People match by Cornell email.
+- **Webhooks** (signed, outside the session and CSRF checks): `POST /api/hooks/linear/:subteamId` (Linear-Signature, keeps the portal in step with Linear) and `POST /api/hooks/github/:subteamId` (X-Hub-Signature-256; a PR naming `SWD-12` links to it, moves it to In Review when opened and Done when merged). Secrets live in `ticket_teams`, set from Settings.
+- **Project tracker:** "Draft from issues" fills empty sections of the weekly entry from done, in-progress, blocked and planned issues.
+
+Data: migration `0003_tickets.sql` only adds tables. Tests: `test/tickets.test.ts` and the permission matrix.

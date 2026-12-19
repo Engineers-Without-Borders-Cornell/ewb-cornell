@@ -60,10 +60,12 @@ export async function deliverableDetail(c: Ctx, id: string) {
   const rows = await c.db.select({ memberId: t.members.id, subteamId: t.members.subteamId, name: t.people.name, s: S }).from(t.members).innerJoin(t.people, eq(t.people.id, t.members.personId))
     .leftJoin(S, and(eq(S.memberId, t.members.id), eq(S.deliverableId, id))).where(and(audienceOf, or(scopeForUser(c), onSubteams(u.subteamIds)))).orderBy(t.people.name);
   const files = await attachmentsOf(c.db, "submission", rows.flatMap((r) => (r.s ? [r.s.id] : [])));
+  // A deliverable made by an issue-tracker cycle is handed in from that cycle.
+  const [cycle] = await c.db.select({ id: t.ticketCycles.id }).from(t.ticketCycles).where(eq(t.ticketCycles.deliverableId, id));
   const own = rows.find((r) => r.memberId === u.memberId);
   const others = rows.filter((r) => r.memberId !== u.memberId);
   return {
-    deliverable: d, canManage, expected: !!own,
+    deliverable: d, canManage, expected: !!own, cycleId: cycle?.id ?? null,
     mine: own?.s ? { ...own.s, attachments: files.get(own.s.id) ?? [] } : null,
     review: leads ? others.filter((r) => canReadMember(u, { id: r.memberId, subteamId: r.subteamId })).map((r) => ({ memberId: r.memberId, name: r.name, canReview: canManageMember(u, { id: r.memberId, subteamId: r.subteamId }), submission: r.s && (r.s.status !== "draft") ? { ...r.s, attachments: files.get(r.s.id) ?? [] } : null })) : [],
     // The work only. Scores, feedback and lateness stay between the member and their leads.

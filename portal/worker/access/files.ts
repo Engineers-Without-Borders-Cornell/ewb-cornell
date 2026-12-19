@@ -9,6 +9,7 @@ import type { Env } from "../env.ts";
 import { newId } from "../lib/crypto.ts";
 import { bad, conflict, forbidden, notFound, tooBig } from "../lib/http.ts";
 import { storage } from "../lib/storage.ts";
+import { canReadTicket } from "./tickets.ts";
 import { canOnboard, canReadMember, type Ctx, readOf, requireSeesAll, runsOnboarding, seesAll, teamsOf } from "./context.ts";
 
 const F = t.files, A = t.attachments;
@@ -70,6 +71,7 @@ async function canReadEntity(c: Ctx, type: AttachTo, id: string): Promise<boolea
       : await c.db.select({ id: t.members.id, subteamId: t.members.subteamId }).from(t.members).where(and(eq(t.members.id, id.split(":")[1] ?? ""), eq(t.members.semesterId, sem)));
     return !!s && canReadMember(u, s);
   }
+  if (type === "ticket") return canReadTicket(c, id);
   if (!canOnboard(u)) return false;
   if (type === "phase") {
     const [p] = await c.db.select({ ok: t.onboardingProjects.published }).from(t.onboardingPhases).innerJoin(t.onboardingProjects, eq(t.onboardingProjects.id, t.onboardingPhases.projectId)).where(and(eq(t.onboardingPhases.id, id), eq(t.onboardingProjects.semesterId, sem)));

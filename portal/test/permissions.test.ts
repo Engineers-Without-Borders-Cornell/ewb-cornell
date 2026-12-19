@@ -39,6 +39,15 @@ beforeAll(async () => {
   await db.insert(t.subteamTasks).values([{ id: "st", subteamId: "s1", memberId: "ann", title: "T" }, { id: "st_drop", subteamId: "s1", memberId: "ann", title: "Wrong one" }]);
   await db.insert(t.surveys).values({ id: "sv", semesterId: "sem", title: "S", dueAt: now });
   await db.insert(t.canvasAssignments).values({ id: "ca", semesterId: "sem", name: "Attendance", points: 36 });
+  // Issue tracker on s1, key PM
+  await db.insert(t.ticketTeams).values({ subteamId: "s1", key: "PM", enabled: true, nextNumber: 3, updatedAt: now });
+  await db.insert(t.ticketStates).values([["tst", "triage"], ["tsb", "backlog"], ["tsu", "unstarted"], ["tss", "started"], ["tsc", "completed"], ["tsx", "canceled"]].map(([id, type], sort) => ({ id: id!, subteamId: "s1", name: id!, type: type as "backlog", color: "#000000", sort })));
+  await db.insert(t.tickets).values([1, 2].map((n) => ({ id: `tk${n}`, subteamId: "s1", number: n, title: `Issue ${n}`, stateId: "tsu", creatorPersonId: "p_ann", creatorName: "ann", createdAt: now, updatedAt: now })));
+  await db.insert(t.ticketLabels).values({ id: "lb1", subteamId: "s1", name: "bug", color: "#000000" });
+  await db.insert(t.ticketProjects).values([{ id: "pr1", subteamId: "s1", name: "Leach field", createdAt: now }, { id: "pr2", subteamId: "s1", name: "Old", createdAt: now }]);
+  await db.insert(t.ticketCycles).values({ id: "cy1", subteamId: "s1", number: 1, startsAt: now - HOUR, endsAt: now + 100 * HOUR });
+  await db.insert(t.ticketComments).values({ id: "cm1", ticketId: "tk1", authorPersonId: "p_ann", authorName: "ann", body: "c", at: now });
+  await db.insert(t.ticketViews).values([{ id: "vw1", subteamId: "s1", name: "Shared", filters: {} }, { id: "vw_ann", subteamId: "s1", ownerPersonId: "p_ann", name: "Mine", filters: {} }]);
 });
 
 /** Who should succeed. Everyone else must get 403 or 404. "all" means every signed-in role, for data that is filtered per person and checked separately below. */
@@ -46,7 +55,8 @@ type Case = [method: string, path: string, body: unknown, allowed: readonly (typ
 // Only root, the portal admin, reaches everything. board is E-Board on s1 and x1; advisor reads s1; duo is on s1 and s2; newbie is the only nEWB.
 const admin = ["root"] as const, board = ["board", "root"] as const, leads1 = ["lead1", "lead1b", ...board] as const, read1 = [...leads1, "advisor"] as const, on1 = ["ann", "bob", "newbie", "duo", ...read1] as const;
 const runs = ["lead1", "lead1b", "lead2", ...board] as const, anyLead = [...runs, "advisor"] as const, onboard = ["newbie", ...anyLead] as const, exec1 = ["exec1", ...board] as const, mem = WHO.filter((w) => w !== "root");
-const week = "2026-01-05";
+const week = "2026-01-05", work1 = on1.filter((w) => w !== "advisor");
+const tpl = { name: "Bug", title: "", description: "", priority: 0, estimate: null, labelIds: [] }, proj = { name: "P", description: "", status: "planned", leadMemberId: null, startDate: null, targetDate: null };
 const dl = { subteamId: "s1", title: "New", description: "", kind: "weekly", weekOf: week, dueAt: now, points: 5, isMajor: false, uploadRequired: false, published: false };
 const snap = { project: "Garden", partners: "", goal: "", phase: "", mentor: "", milestone: "" }, entry = { writtenBy: "lead1", summary: "s", did: "", wentWell: "", difficult: "", decisions: "", nextActions: "", lookingAhead: "", submit: true };
 const task = (who: string) => ({ memberIds: [who], title: "t", details: "", dueAt: null });
@@ -112,6 +122,19 @@ const CASES: Case[] = [
   // Project tracker: each subteam's own
   ["GET", "/progress", undefined, anyLead], ["GET", "/progress/s1", undefined, read1, "/progress/:subteamId"], ["GET", "/progress/s2", undefined, ["lead2", "root"], "/progress/:subteamId"],
   ["PUT", "/progress/s1/snapshot", { ...snap, version: 0 }, leads1, "/progress/:subteamId/snapshot"], ["PUT", `/progress/s1/weeks/${week}`, { ...entry, version: 0 }, leads1, "/progress/:subteamId/weeks/:week"], ["PUT", `/progress/s2/weeks/${week}`, { ...entry, version: 0 }, ["lead2", "root"], "/progress/:subteamId/weeks/:week"],
+  // Issue tracker: read by s1 and its leads and advisors, changed by s1 (not advisors), set up by its leads
+  ["GET", "/tickets", undefined, "all"], ["GET", "/tickets/search?q=Issue", undefined, "all"], ["GET", "/tickets/teams/s1", undefined, on1, "/tickets/teams/:sid"], ["GET", "/tickets/teams/s1/issues", undefined, on1, "/tickets/teams/:sid/issues"],
+  ["POST", "/tickets/teams/s1/issues", { title: "t", description: "" }, work1, "/tickets/teams/:sid/issues"], ["PUT", "/tickets/teams/s1/settings", { key: "PM", enabled: true, replacesDeliverables: false, cycleWeeks: 1, cyclePoints: 10 }, leads1, "/tickets/teams/:sid/settings"],
+  ["PUT", "/tickets/teams/s1/webhooks/github", { secret: null }, leads1, "/tickets/teams/:sid/webhooks/:kind"], ["PUT", "/tickets/teams/s1/states", { states: ["backlog", "unstarted", "started", "completed", "canceled"].map((type) => ({ name: type, type, color: "#000000" })) }, leads1, "/tickets/teams/:sid/states"],
+  ["POST", "/tickets/teams/s1/labels", { name: "new", color: "#000000" }, work1, "/tickets/teams/:sid/labels"], ["PUT", "/tickets/teams/s1/labels/lb1", { name: "bug", color: "#111111" }, work1, "/tickets/teams/:sid/labels/:id"],
+  ["POST", "/tickets/teams/s1/templates", tpl, leads1, "/tickets/teams/:sid/templates"], ["PUT", "/tickets/teams/s1/templates/none", tpl, leads1, "/tickets/teams/:sid/templates/:id"], ["DELETE", "/tickets/teams/s1/templates/none", undefined, leads1, "/tickets/teams/:sid/templates/:id"],
+  ["POST", "/tickets/teams/s1/views", { name: "v", filters: {}, shared: false }, on1, "/tickets/teams/:sid/views"], ["PUT", "/tickets/teams/s1/views/vw1", { name: "v", filters: {}, shared: true }, leads1, "/tickets/teams/:sid/views/:id"], ["DELETE", "/tickets/views/vw_ann", undefined, ["ann"], "/tickets/views/:id"],
+  ["POST", "/tickets/teams/s1/projects", proj, work1, "/tickets/teams/:sid/projects"], ["PUT", "/tickets/teams/s1/projects/pr1", proj, work1, "/tickets/teams/:sid/projects/:id"], ["DELETE", "/tickets/teams/s1/projects/pr2", undefined, leads1, "/tickets/teams/:sid/projects/:id"],
+  ["POST", "/tickets/teams/s1/cycles/plan", undefined, leads1, "/tickets/teams/:sid/cycles/plan"], ["POST", "/tickets/teams/s1/cycles", { name: "", startWeek: "2031-01-06", weeks: 1 }, leads1, "/tickets/teams/:sid/cycles"], ["PUT", "/tickets/teams/s1/cycles/cy1", { name: "One", startWeek: week, weeks: 1 }, leads1, "/tickets/teams/:sid/cycles/:id"],
+  ["GET", `/tickets/teams/s1/tracker-draft?week=${week}`, undefined, leads1, "/tickets/teams/:sid/tracker-draft"], ["GET", "/tickets/cycles/cy1", undefined, on1, "/tickets/cycles/:id"], ["POST", "/tickets/cycles/cy1/submit", {}, work1, "/tickets/cycles/:id/submit"],
+  ["POST", "/tickets/issues/bulk", { ids: ["tk1"], patch: { priority: 1 } }, work1], ["GET", "/tickets/issues/PM-1", undefined, on1, "/tickets/issues/:ref"], ["PATCH", "/tickets/issues/PM-1", { priority: 2 }, work1, "/tickets/issues/:ref"],
+  ["POST", "/tickets/issues/PM-2/archive", { archived: false }, ["ann", ...leads1], "/tickets/issues/:ref/archive"], ["POST", "/tickets/issues/PM-1/comments", { body: "hi" }, work1, "/tickets/issues/:ref/comments"], ["PUT", "/tickets/comments/cm1", { body: "edit" }, ["ann"], "/tickets/comments/:id"],
+  ["POST", "/tickets/issues/PM-1/relations", { to: "PM-2", kind: "related" }, work1, "/tickets/issues/:ref/relations"], ["POST", "/tickets/issues/PM-1/links", { url: "https://example.com/a", title: "a" }, work1, "/tickets/issues/:ref/links"], ["PUT", "/tickets/issues/PM-1/attachments", { attachments: [] }, work1, "/tickets/issues/:ref/attachments"],
   // Administration
   ["GET", "/roster", undefined, admin], ["POST", "/roster/import", { apply: false, rows: [{ netid: "zz1", name: "Z" }] }, admin], ["PATCH", "/members/ann", { credits: 2 }, admin, "/members/:id"], ["DELETE", "/members/ann", undefined, admin, "/members/:id"], ["PUT", "/flags/canvas", { enabled: true }, admin, "/flags/:key"],
   ["PATCH", "/semesters/sem", { name: "Test Term" }, admin, "/semesters/:id"], ["POST", "/semesters", { name: "n", startsOn: "2030-01-01", endsOn: "2030-05-01" }, admin], ["POST", "/subteams", { name: "Another" }, admin], ["PUT", "/subteams/s2", { name: "Business" }, admin, "/subteams/:id"],
@@ -120,7 +143,9 @@ const CASES: Case[] = [
 ];
 /** Acts only on the caller's own data, or is covered by its own test. */
 const ELSEWHERE = new Set(["GET /auth/config", "POST /auth/google", "POST /auth/dev", "POST /auth/logout", "POST /me/semester", "POST /demo", "POST /checkin/claim", "POST /checkin/confirm", "POST /ops/backup-report", "POST /uploads", "PUT /uploads/:id/parts/:n",
-  "PUT /deliverables/:id/submission", "POST /excuses", "POST /excuses/:id/withdraw", "PUT /meetings/:id/makeup", "PUT /onboarding/groups/:id/updates/:week", "PUT /checklist-items/:id", "PUT /reflections/:id/response", "PUT /canvas/assignments/:id/self-report", "POST /notifications/read", "POST /semesters/:id/activate", "DELETE /tasks/:id"]);
+  "PUT /deliverables/:id/submission", "POST /excuses", "POST /excuses/:id/withdraw", "PUT /meetings/:id/makeup", "PUT /onboarding/groups/:id/updates/:week", "PUT /checklist-items/:id", "PUT /reflections/:id/response", "PUT /canvas/assignments/:id/self-report", "POST /notifications/read", "POST /semesters/:id/activate", "DELETE /tasks/:id",
+  // Issue tracker: removals that only work once, the Linear import (it calls Linear), and the signed webhooks. All in tickets.test.ts.
+  "DELETE /tickets/teams/:sid/labels/:id", "DELETE /tickets/comments/:id", "DELETE /tickets/relations/:id", "DELETE /tickets/links/:id", "POST /tickets/teams/:sid/import/linear", "POST /hooks/linear/:sid", "POST /hooks/github/:sid"]);
 
 describe("permission matrix", () => {
   for (const [method, path, data, allowed] of CASES) it(`${method} ${path} ${allowed === "all" ? "" : `(${allowed.join(", ")})`}`, async () => {

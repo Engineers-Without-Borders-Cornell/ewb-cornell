@@ -60,8 +60,20 @@ function EntryCard({ p, week }: { p: Progress; week: string }) {
   if (!can || !open) return <Card title={title} actions={can && <Button kind="plain" onClick={() => setOpen(true)}>Edit</Button>}>{e && (e.submittedAt || p.canEdit) ? <div className="space-y-5 border-t border-line pt-4"><p className="text-sm text-muted">{e.writtenBy && `Written by ${e.writtenBy}. `}{e.submittedAt ? `Sent ${fmt(e.submittedAt)}${late ? ", after the deadline" : ""}.` : "Still a draft."}</p>{SECTIONS.filter(([k]) => e[k]).map(([k, label]) => <section key={k}><h3>{label}</h3><Text>{e[k]}</Text></section>)}</div> : <Empty>No entry for this week.</Empty>}</Card>;
   return <Card title={title}><form className="space-y-6 border-t border-line pt-5" onSubmit={(x) => { x.preventDefault(); save.mutate(true, { onSuccess: () => toast(e?.submittedAt ? "Changes saved." : "Sent to E-Board.") }); }}>
     <Field label="Written by">{(f) => <input {...f} className="input sm:max-w-md" maxLength={300} value={v.writtenBy} onChange={(x) => setV({ ...v, writtenBy: x.target.value })} />}</Field>
+    {me.flags.tickets && <FromIssues subteamId={p.subteam.id} week={week} onDraft={(d) => setV((cur) => ({ ...cur, did: cur.did || d.did, difficult: cur.difficult || d.difficult, nextActions: cur.nextActions || d.nextActions }))} />}
     {SECTIONS.map(([k, label, hint]) => <Field key={k} label={label} hint={hint || undefined}>{(f) => <textarea {...f} className="input field-sizing-content min-h-24" rows={3} maxLength={5000} value={v[k]} onChange={(x) => setV({ ...v, [k]: x.target.value })} />}</Field>)}
     <div className="flex flex-wrap items-center justify-end gap-2">{dirty && <span className="mr-auto text-sm text-muted">Not saved yet</span>}{e?.submittedAt ? <Button kind="quiet" onClick={() => { setV(was); setOpen(false); }}>Cancel</Button> : <Button kind="plain" busy={save.isPending} onClick={() => save.mutate(false, { onSuccess: () => toast("Draft saved.") })}>Save draft</Button>}<Button type="submit" busy={save.isPending}>{e?.submittedAt ? "Save changes" : "Submit week"}</Button></div></form></Card>;
+}
+
+/** Fills empty sections from the subteam's issue tracker, when it has one. Nothing already written is replaced. */
+function FromIssues({ subteamId, week, onDraft }: { subteamId: string; week: string; onDraft: (d: { did: string; difficult: string; nextActions: string }) => void }) {
+  const [busy, setBusy] = useState(false);
+  const go = async () => {
+    setBusy(true);
+    try { const d = await api<{ did: string; difficult: string; nextActions: string }>(`/tickets/teams/${subteamId}/tracker-draft?week=${week}`); if (!d.did && !d.difficult && !d.nextActions) toast("No issue activity to draft from this week."); else { onDraft(d); toast("Filled the empty sections from your issues. Edit before you submit."); } }
+    catch (e) { toast((e as Error).message.includes("tracker") || (e as Error).message.includes("exist") ? "This subteam doesn't use the issue tracker." : (e as Error).message, true); } finally { setBusy(false); }
+  };
+  return <p className="text-sm text-muted"><Button small kind="plain" busy={busy} onClick={go}>Draft from issues</Button> <span className="ml-2">Fills empty sections from what was done, in progress, blocked and planned in the issue tracker.</span></p>;
 }
 
 /* ---------- Subteam Slide Generator for GBody ---------- */

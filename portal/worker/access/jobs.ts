@@ -8,6 +8,7 @@ import { broadcast, notifyFrom } from "../lib/notify.ts";
 import { closeDueSessions } from "./attendance.ts";
 import { cleanupAuth } from "./auth.ts";
 import { cleanupFiles } from "./files.ts";
+import { rollCycles } from "./tickets.ts";
 
 type Sem = typeof t.semesters.$inferSelect;
 const eligible = (s: Sem) => sql`m.semester_id = ${s.id} and m.active = 1 and not exists (select 1 from member_roles r where r.member_id = m.id and r.role = 'advisor')`;
@@ -62,6 +63,7 @@ async function warnOps(db: Db, s: Sem, now: number) {
 export async function tick(env: Env, now: number) {
   const db = openDb(env.DB), p = etParts(now);
   await closeDueSessions(env, now);
+  await rollCycles(db, now);
   const [s] = await db.select().from(t.semesters).where(eq(t.semesters.status, "active"));
   if (s && (await once(db, "reminders", `${p.date}T${p.time.slice(0, 2)}`, now))) await reminders(db, s, now);
   if (s && p.weekday === "Mon" && p.hour >= 8 && (await once(db, "digest", p.date, now))) await digest(env, db, s, now);

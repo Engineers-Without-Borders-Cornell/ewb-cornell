@@ -3,6 +3,7 @@ import { index, integer, primaryKey, real, sqliteTable, text, uniqueIndex } from
 import type { AttendanceStatus, Course, Flag, MeetingKind, Role } from "../../shared/enums.ts";
 import type { Settings } from "../../shared/settings.ts";
 import type { GradeResult } from "../../shared/rules.ts";
+import type { StateType } from "../../shared/tickets.ts";
 
 const id = () => text().primaryKey();
 const bool = () => integer({ mode: "boolean" });
@@ -112,7 +113,7 @@ export const files = sqliteTable("files", {
   status: text().$type<"uploading" | "ready" | "deleted">().notNull(), createdAt: at().notNull(),
 }, (t) => [index("files_owner").on(t.ownerPersonId), index("files_status").on(t.status, t.createdAt), index("files_semester").on(t.semesterId)]);
 
-export type AttachTo = "submission" | "group_update" | "checklist" | "phase" | "canvas";
+export type AttachTo = "submission" | "group_update" | "checklist" | "phase" | "canvas" | "ticket";
 export const attachments = sqliteTable("attachments", {
   id: id(), entityType: text().$type<AttachTo>().notNull(), entityId: text().notNull(),
   kind: text().$type<"file" | "drive" | "linear" | "github" | "link">().notNull(),
@@ -243,6 +244,69 @@ export const surveyStatuses = sqliteTable("survey_statuses", {
 export const gradeSnapshots = sqliteTable("grade_snapshots", {
   memberId: text().primaryKey().references(() => members.id), result: text({ mode: "json" }).$type<GradeResult>().notNull(), at: at().notNull(),
 });
+
+/* ---------- Issue tracker (Linear-style), per subteam ---------- */
+
+/** A subteam's tracker. Off until its leads turn it on. With replacesDeliverables, each cycle is that week's graded deliverable. */
+export const ticketTeams = sqliteTable("ticket_teams", {
+  subteamId: text().primaryKey().references(() => subteams.id), key: text().notNull(), enabled: bool().notNull().default(false),
+  replacesDeliverables: bool().notNull().default(false), cycleWeeks: integer().notNull().default(1), cyclePoints: real().notNull().default(10),
+  nextNumber: integer().notNull().default(1), linearTeamId: text(), linearWebhookSecret: text(), githubWebhookSecret: text(), updatedAt: at().notNull(),
+});
+export const ticketStates = sqliteTable("ticket_states", {
+  id: id(), subteamId: text().notNull().references(() => subteams.id), name: text().notNull(), type: text().$type<StateType>().notNull(),
+  color: text().notNull(), sort: integer().notNull().default(0), linearId: text(),
+}, (t) => [index("ticket_states_team").on(t.subteamId, t.sort), index("ticket_states_linear").on(t.linearId)]);
+export const ticketLabels = sqliteTable("ticket_labels", {
+  id: id(), subteamId: text().notNull().references(() => subteams.id), name: text().notNull(), color: text().notNull(), linearId: text(),
+}, (t) => [uniqueIndex("ticket_labels_name").on(t.subteamId, t.name), index("ticket_labels_linear").on(t.linearId)]);
+export const ticketProjects = sqliteTable("ticket_projects", {
+  id: id(), subteamId: text().notNull().references(() => subteams.id), name: text().notNull(), description: text().notNull().default(""),
+  status: text().$type<"planned" | "started" | "paused" | "completed" | "canceled">().notNull().default("planned"),
+  leadMemberId: text().references(() => members.id), startDate: text(), targetDate: text(), sort: integer().notNull().default(0), linearId: text(), createdAt: at().notNull(),
+}, (t) => [index("ticket_projects_team").on(t.subteamId, t.sort), index("ticket_projects_linear").on(t.linearId)]);
+export const ticketMilestones = sqliteTable("ticket_milestones", {
+  id: id(), projectId: text().notNull().references(() => ticketProjects.id), name: text().notNull(), targetDate: text(), sort: integer().notNull().default(0),
+}, (t) => [index("ticket_milestones_project").on(t.projectId, t.sort)]);
+export const ticketCycles = sqliteTable("ticket_cycles", {
+  id: id(), subteamId: text().notNull().references(() => subteams.id), number: integer().notNull(), name: text(),
+  startsAt: at().notNull(), endsAt: at().notNull(), deliverableId: text().references(() => deliverables.id), rolledOverAt: at(), linearId: text(),
+}, (t) => [uniqueIndex("ticket_cycles_number").on(t.subteamId, t.number), index("ticket_cycles_time").on(t.subteamId, t.startsAt), index("ticket_cycles_end").on(t.endsAt, t.rolledOverAt), index("ticket_cycles_deliverable").on(t.deliverableId)]);
+export const tickets = sqliteTable("tickets", {
+  id: id(), subteamId: text().notNull().references(() => subteams.id), number: integer().notNull(), title: text().notNull(), description: text().notNull().default(""),
+  stateId: text().notNull().references(() => ticketStates.id), priority: integer().notNull().default(0), assigneeMemberId: text().references(() => members.id), externalAssignee: text(),
+  creatorPersonId: text(), creatorName: text().notNull(), estimate: integer(), dueDate: text(), parentId: text(),
+  projectId: text().references(() => ticketProjects.id), milestoneId: text().references(() => ticketMilestones.id), cycleId: text().references(() => ticketCycles.id),
+  sortOrder: real().notNull().default(0), createdAt: at().notNull(), updatedAt: at().notNull(), startedAt: at(), completedAt: at(), canceledAt: at(), archivedAt: at(),
+  linearId: text(), linearUrl: text(),
+}, (t) => [uniqueIndex("tickets_number").on(t.subteamId, t.number), index("tickets_state").on(t.subteamId, t.stateId), index("tickets_assignee").on(t.assigneeMemberId, t.completedAt), index("tickets_cycle").on(t.cycleId),
+  index("tickets_project").on(t.projectId), index("tickets_parent").on(t.parentId), index("tickets_updated").on(t.subteamId, t.updatedAt), uniqueIndex("tickets_linear").on(t.subteamId, t.linearId)]);
+export const ticketLabelLinks = sqliteTable("ticket_label_links", {
+  ticketId: text().notNull().references(() => tickets.id), labelId: text().notNull().references(() => ticketLabels.id),
+}, (t) => [primaryKey({ columns: [t.ticketId, t.labelId] }), index("ticket_label_links_label").on(t.labelId)]);
+export const ticketRelations = sqliteTable("ticket_relations", {
+  id: id(), fromId: text().notNull().references(() => tickets.id), toId: text().notNull().references(() => tickets.id), kind: text().$type<"blocks" | "related" | "duplicate">().notNull(),
+}, (t) => [uniqueIndex("ticket_relations_once").on(t.fromId, t.toId, t.kind), index("ticket_relations_to").on(t.toId)]);
+export const ticketComments = sqliteTable("ticket_comments", {
+  id: id(), ticketId: text().notNull().references(() => tickets.id), authorPersonId: text(), authorName: text().notNull(), body: text().notNull(), at: at().notNull(), editedAt: at(), linearId: text(),
+}, (t) => [index("ticket_comments_ticket").on(t.ticketId, t.at), uniqueIndex("ticket_comments_linear").on(t.ticketId, t.linearId)]);
+/** Linear-style history on each issue. Separate from the audit log, which is for records that affect grades. */
+export const ticketActivity = sqliteTable("ticket_activity", {
+  id: id(), ticketId: text().notNull().references(() => tickets.id), actorName: text().notNull(), field: text().notNull(), fromText: text(), toText: text(), at: at().notNull(),
+}, (t) => [index("ticket_activity_ticket").on(t.ticketId, t.at)]);
+export const ticketLinks = sqliteTable("ticket_links", {
+  id: id(), ticketId: text().notNull().references(() => tickets.id), kind: text().$type<"github_pr" | "link">().notNull(), url: text().notNull(), title: text().notNull().default(""),
+  state: text().$type<"open" | "draft" | "merged" | "closed">(), at: at().notNull(),
+}, (t) => [uniqueIndex("ticket_links_once").on(t.ticketId, t.url)]);
+/** ownerPersonId null means shared with the whole subteam. */
+export const ticketViews = sqliteTable("ticket_views", {
+  id: id(), subteamId: text().notNull().references(() => subteams.id), ownerPersonId: text(), name: text().notNull(),
+  filters: text({ mode: "json" }).$type<Record<string, unknown>>().notNull(), sort: integer().notNull().default(0),
+}, (t) => [index("ticket_views_team").on(t.subteamId, t.sort)]);
+export const ticketTemplates = sqliteTable("ticket_templates", {
+  id: id(), subteamId: text().notNull().references(() => subteams.id), name: text().notNull(), title: text().notNull().default(""), description: text().notNull().default(""),
+  priority: integer().notNull().default(0), estimate: integer(), labelIds: text({ mode: "json" }).$type<string[]>().notNull(),
+}, (t) => [index("ticket_templates_team").on(t.subteamId)]);
 
 /* ---------- Operations ---------- */
 

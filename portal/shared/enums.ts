@@ -23,11 +23,12 @@ export const FLAGS = {
   canvas: "Canvas checklist",
   gradebook: "Gradebook for leads, E-Board and admins",
   member_grades: "Members can see their own computed standing",
+  tickets: "Issue tracker for subteams that turn it on",
 } as const;
 export type Flag = keyof typeof FLAGS;
 export const FLAG_DEFAULTS: Record<Flag, boolean> = {
   attendance: true, geofence: false, deliverables: true, onboarding: true,
-  development: true, canvas: true, gradebook: true, member_grades: true,
+  development: true, canvas: true, gradebook: true, member_grades: true, tickets: true,
 };
 export const SUBTEAMS = ["Business", "Domestic", "International", "Software Development", "Digital Agriculture"];
 export const EXEC_TEAMS = ["Talent", "External Communications", "Internal Management", "Finance"];

@@ -10,7 +10,7 @@ import { Home } from "./pages/home.tsx";
 import { Login } from "./pages/login.tsx";
 
 const page = <K extends string>(load: () => Promise<Record<K, React.ComponentType>>, name: K) => lazy(async () => ({ default: (await load())[name] }));
-const attendance = () => import("./pages/attendance.tsx"), work = () => import("./pages/work.tsx"), onb = () => import("./pages/onboarding.tsx"), dev = () => import("./pages/development.tsx"), grades = () => import("./pages/grades.tsx"), admin = () => import("./pages/admin.tsx"), present = () => import("./pages/present.tsx"), progress = () => import("./pages/progress.tsx"), tasks = () => import("./pages/tasks.tsx");
+const attendance = () => import("./pages/attendance.tsx"), work = () => import("./pages/work.tsx"), onb = () => import("./pages/onboarding.tsx"), dev = () => import("./pages/development.tsx"), grades = () => import("./pages/grades.tsx"), admin = () => import("./pages/admin.tsx"), present = () => import("./pages/present.tsx"), progress = () => import("./pages/progress.tsx"), tasks = () => import("./pages/tasks.tsx"), issues = () => import("./pages/issues.tsx"), plan = () => import("./pages/issues-plan.tsx");
 const R: [string, React.ComponentType][] = [
   ["/attendance", page(attendance, "MyAttendancePage")], ["/lead/attendance", page(attendance, "LeadAttendance")], ["/lead/attendance/:id", page(attendance, "MeetingPage")], ["/admin/at-risk", page(attendance, "AtRisk")],
   ["/work", page(work, "WorkList")], ["/work/:id", page(work, "WorkDetail")], ["/lead/review", page(work, "ReviewQueue")],
@@ -18,6 +18,8 @@ const R: [string, React.ComponentType][] = [
   ["/development", page(dev, "MyDevelopment")], ["/lead/members", page(dev, "Members")], ["/lead/members/:id", page(dev, "MemberPage")],
   ["/canvas", page(grades, "CanvasPage")], ["/grades", page(grades, "MyGrades")], ["/lead/scores", page(grades, "Gradebook")], ["/lead/surveys", page(grades, "Surveys")],
   ["/tasks", page(tasks, "MyTasks")], ["/lead/tasks", page(tasks, "TeamTasks")], ["/lead/progress", page(progress, "Tracker")], ["/lead/slides", page(progress, "SlideGenerator")],
+  ["/issues", page(issues, "IssuesHome")], ["/issues/cycle/:id", page(plan, "CycleRedirect")], ["/issues/:key", page(issues, "TeamIssues")], ["/issues/:key/triage", page(issues, "TeamTriage")], ["/issue/:ident", page(issues, "IssuePage")],
+  ["/issues/:key/cycles", page(plan, "CyclesPage")], ["/issues/:key/cycles/:id", page(plan, "CyclePage")], ["/issues/:key/projects", page(plan, "ProjectsPage")], ["/issues/:key/projects/:pid", page(plan, "ProjectPage")], ["/issues/:key/roadmap", page(plan, "RoadmapPage")], ["/issues/:key/settings", page(plan, "SettingsPage")],
   ["/admin/roster", page(admin, "Roster")], ["/admin/semester", page(admin, "SemesterPage")], ["/admin/operations", page(admin, "Operations")], ["/admin/audit", page(admin, "AuditLog")],
 ];
 const PresentSession = page(present, "PresentSession"), PresentWeek = page(present, "PresentWeek"), PresentOnboarding = page(present, "PresentOnboarding");
@@ -48,7 +50,7 @@ const places = (me: Me): { label: string; icon: Icon; tabs: Item[] }[] => {
   return ([
     { label: "Home", icon: IconHome, tabs: [["/", "Home", true]] },
     { label: "Attendance", icon: IconCalendarCheck, tabs: [["/attendance", "Attendance", f.attendance && own]] },
-    { label: "Work", icon: IconFileText, tabs: [["/work", "Deliverables", f.deliverables], ["/tasks", "Tasks", f.development && own], ["/canvas", "Canvas", f.canvas]] },
+    { label: "Work", icon: IconFileText, tabs: [["/work", "Deliverables", f.deliverables], ["/tasks", "Tasks", f.development && own], ["/issues", "Issues", f.tickets && (u.subteamIds.length > 0 || u.seesAll || u.leadOf.length > 0 || u.readOf.length > 0)], ["/canvas", "Canvas", f.canvas]] },
     { label: "Onboarding", icon: IconChecklist, tabs: [["/onboarding/team", "Team project", f.onboarding && u.canOnboard], ["/onboarding/subteam", "Subteam checklist", f.onboarding && u.canOnboard && (u.subteamIds.length > 0 || u.seesAll)]] },
     { label: "Standing", icon: IconCertificate, tabs: [["/grades", "Standing", own], ["/development", "Development", f.development && own]] },
   ] as { label: string; icon: Icon; tabs: Item[] }[]).map((p) => ({ ...p, tabs: p.tabs.filter((t) => t[2]) })).filter((p) => p.tabs.length);
@@ -62,7 +64,7 @@ const manage = (me: Me) => {
   ] as [string, [string, string, string, boolean][]][]).map(([t, l]) => [t, l.filter((x) => x[3])] as const).filter(([, l]) => l.length);
 };
 const at = (path: string, to: string) => (to === "/" ? path === "/" : path === to || path.startsWith(`${to}/`));
-const UP: [RegExp, string, string][] = [[/^\/work\/./, "/work", "Deliverables"], [/^\/lead\/members\/./, "/lead/members", "Members"], [/^\/lead\/attendance\/./, "/lead/attendance", "Meetings"], [/^\/checkin/, "/attendance", "Attendance"], [/^\/(lead|admin)/, "/manage", "Manage"]];
+const UP: [RegExp, string, string][] = [[/^\/work\/./, "/work", "Deliverables"], [/^\/(issues\/.|issue\/)/, "/issues", "Issues"], [/^\/lead\/members\/./, "/lead/members", "Members"], [/^\/lead\/attendance\/./, "/lead/attendance", "Meetings"], [/^\/checkin/, "/attendance", "Attendance"], [/^\/(lead|admin)/, "/manage", "Manage"]];
 
 function Manage() {
   const me = useMe();

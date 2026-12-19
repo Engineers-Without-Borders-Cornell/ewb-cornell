@@ -16,6 +16,7 @@ import { cookieOpts, publicRoutes, SESSION, sessionRoutes } from "./routes/auth.
 import { developmentRoutes, onboardingRoutes } from "./routes/development.ts";
 import { canvasRoutes, gradeRoutes } from "./routes/grades.ts";
 import { progressRoutes } from "./routes/progress.ts";
+import { hookRoutes, ticketRoutes } from "./routes/tickets.ts";
 import { fileRoutes, workRoutes } from "./routes/work.ts";
 
 const app = new Hono<App>().basePath("/api");
@@ -46,6 +47,9 @@ app.post("/ops/backup-report", async (c) => {
   return c.json({ ok: true });
 });
 
+/** Linear and GitHub webhooks: signed by them, so like the backup report they sit outside the session and CSRF checks. */
+app.route("/", hookRoutes);
+
 /** CSRF: every change must come from our own page. Browsers won't let another site set this header or fake the origin. */
 app.use(async (c, next) => {
   if (!["GET", "HEAD"].includes(c.req.method) && (c.req.header("origin") !== new URL(c.req.url).origin || c.req.header("x-ewb") !== "1")) throw forbidden("That request didn't come from the portal.");
@@ -71,11 +75,12 @@ const MODULES: [Flag, string[]][] = [
   ["onboarding", ["onboarding", "checklists", "checklist-items"]],
   ["development", ["development", "reflections", "notes", "tasks"]],
   ["canvas", ["canvas"]],
+  ["tickets", ["tickets"]],
 ];
 for (const [flag, paths] of MODULES) for (const p of paths) app.use(`/${p}/*`, async (c, next) => { requireFlag(c.var.ctx, flag); await next(); });
 /** Onboarding is closed to everyone but nEWBs, leads, E-Board, advisors and admins. */
 for (const p of MODULES.find(([f]) => f === "onboarding")![1]) app.use(`/${p}/*`, async (c, next) => { requireOnboarding(c.var.ctx); await next(); });
-for (const r of [sessionRoutes, adminRoutes, fileRoutes, attendanceRoutes, workRoutes, onboardingRoutes, developmentRoutes, gradeRoutes, canvasRoutes, progressRoutes]) app.route("/", r);
+for (const r of [sessionRoutes, adminRoutes, fileRoutes, attendanceRoutes, workRoutes, onboardingRoutes, developmentRoutes, gradeRoutes, canvasRoutes, progressRoutes, ticketRoutes]) app.route("/", r);
 
 export { app };
 export default {
