@@ -27,7 +27,7 @@
       "triggers": { "crons": ["*/5 * * * *"] },
       "d1_databases": [
         // Replace database_id with the value printed by `wrangler d1 create ewb-portal`.
-        { "binding": "DB", "database_name": "ewb-portal", "database_id": "REPLACE_WITH_DATABASE_ID", "migrations_dir": "migrations" }
+        { "binding": "DB", "database_name": "ewb-portal", "database_id": "ed7b4fba-21b5-41a5-b0c8-143d745302aa", "migrations_dir": "migrations" }
       ],
       "vars": { "STORAGE": "drive", "STORAGE_CAP_GB": "12" }
       // Secrets, set with `wrangler secret put NAME --env production`:
