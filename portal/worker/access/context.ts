@@ -12,7 +12,7 @@ export type Semester = typeof t.semesters.$inferSelect;
 export interface User {
   sessionId: string;
   /** The signed-in human. In demo mode this stays the real person, and it is what the audit log records. */
-  realPersonId: string; realName: string;
+  realPersonId: string; realName: string; realNetid: string;
   personId: string; name: string; netid: string;
   memberId: string | null; subteamId: string | null; execTeamId: string | null; title: string | null;
   /** Every subteam this person is on. The first is their main one. */
@@ -75,7 +75,7 @@ export async function loadContext(env: Env, s: SessionRow, now: number): Promise
   const onRoster = !!now_?.member?.active;
   if (!admin && !onRoster) return null;
 
-  const base = { sessionId: s.id, realPersonId: person.id, realName: person.name, canDemo: admin || (onRoster && now_!.eboard) || env.DEV_LOGIN === "1" };
+  const base = { sessionId: s.id, realPersonId: person.id, realName: person.name, realNetid: person.netid, canDemo: admin || (onRoster && now_!.eboard) || env.DEV_LOGIN === "1" };
 
   if (s.demoMemberId && base.canDemo) {
     const demoSem = sems.find((x) => x.isDemo);

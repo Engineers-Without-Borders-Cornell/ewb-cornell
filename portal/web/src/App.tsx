@@ -8,6 +8,7 @@ import { cx, Dialog, Field, Load, MeContext, Notice, Page, PlaceContext, Select,
 import { CheckIn } from "./pages/checkin.tsx";
 import { Home } from "./pages/home.tsx";
 import { Login } from "./pages/login.tsx";
+import { Welcome } from "./lib/welcome.tsx";
 
 const page = <K extends string>(load: () => Promise<Record<K, React.ComponentType>>, name: K) => lazy(async () => ({ default: (await load())[name] }));
 const attendance = () => import("./pages/attendance.tsx"), work = () => import("./pages/work.tsx"), onb = () => import("./pages/onboarding.tsx"), dev = () => import("./pages/development.tsx"), grades = () => import("./pages/grades.tsx"), admin = () => import("./pages/admin.tsx"), present = () => import("./pages/present.tsx"), progress = () => import("./pages/progress.tsx"), tasks = () => import("./pages/tasks.tsx"), issues = () => import("./pages/issues.tsx"), plan = () => import("./pages/issues-plan.tsx");
@@ -34,10 +35,11 @@ class Catch extends Component<{ children: React.ReactNode }, { failed: boolean }
 export function App() {
   const q = useApi<Me>("/me"), { pathname } = useLocation();
   const me = useMemo(() => (q.data ? { ...q.data, skew: q.data.now - Date.now() } : null), [q.data]);
-  if (pathname === "/checkin") return <MeContext value={me}>{me ? <Shell><CheckIn /></Shell> : q.error?.status === 401 ? <CheckIn /> : <Load q={q}>{() => null}</Load>}</MeContext>;
+  const greet = me && <Welcome name={me.user.realName || me.user.name} greeting={me.user.greeting} isNew={me.user.isNew} />;
+  if (pathname === "/checkin") return <MeContext value={me}>{greet}{me ? <Shell><CheckIn /></Shell> : q.error?.status === 401 ? <CheckIn /> : <Load q={q}>{() => null}</Load>}</MeContext>;
   if (q.error?.status === 401) return <Login />;
   if (!me) return <div className="p-6"><Load q={q}>{() => null}</Load></div>;
-  return <MeContext value={me}><Suspense fallback={<div className="p-6"><Load q={{ error: null }}>{() => null}</Load></div>}><Routes>
+  return <MeContext value={me}>{greet}<Suspense fallback={<div className="p-6"><Load q={{ error: null }}>{() => null}</Load></div>}><Routes>
     <Route path="/present/session/:id" element={<PresentSession />} /><Route path="/present/meeting/:subteam/:week" element={<PresentWeek />} /><Route path="/present/onboarding/:id" element={<PresentOnboarding />} />
     <Route path="*" element={<Shell><Catch key={pathname}><Suspense fallback={<Load q={{ error: null }}>{() => null}</Load>}><Routes><Route path="/" element={<Home />} /><Route path="/manage" element={<Manage />} />{R.map(([p, C]) => <Route key={p} path={p} element={<C />} />)}<Route path="*" element={<Page title="Page not found" lead="That link doesn't go anywhere."><Link className="link" to="/">Go to Home</Link></Page>} /></Routes></Suspense></Catch></Shell>} />
   </Routes></Suspense></MeContext>;

@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { api, type ApiError, client, useApi } from "../lib/api.ts";
 import { Button, Load, Notice } from "../lib/ui.tsx";
+import { greetNext } from "../lib/welcome.tsx";
 
 const APPLY = "https://ewbcornell.org/apply/";
 type Config = { clientId: string; dev: { personId: string; name: string }[] | null };
@@ -12,7 +13,7 @@ export function Login({ held }: { held?: string }) {
   const q = useApi<Config>("/auth/config"), [err, setErr] = useState<string | null>(null), [busy, setBusy] = useState(false), [off, setOff] = useState<string | null>(null);
   async function enter(path: string, body: object) {
     setBusy(true); setErr(null);
-    try { await api(path, { body }); await client.resetQueries(); }
+    try { await api(path, { body }); greetNext(); await client.resetQueries(); }
     // Anyone who isn't on the roster is sent to the chapter's applications page.
     catch (e) { const x = e as ApiError; if (x.message === "not_on_roster") { setOff(String(x.body.email ?? "")); location.replace(APPLY); } else setErr(x.message); } finally { setBusy(false); }
   }

@@ -15,4 +15,6 @@ export interface Env {
   SLACK_WEBHOOK_URL?: string;
   EMAIL_API_KEY?: string;
   EMAIL_FROM?: string;
+  /** Optional secret: JSON of netid to the name the sign-in welcome shows them, e.g. {"abc123":"Captain"}. Kept out of the repo, and sent only to that person. */
+  GREETINGS?: string;
 }

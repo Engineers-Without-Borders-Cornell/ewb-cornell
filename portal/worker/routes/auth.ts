@@ -45,12 +45,18 @@ function finishLogin(c: C, cookie: string | null, email: string) {
   return c.json({ ok: true });
 }
 
+/** The signed-in person's own welcome name from the GREETINGS secret, or null. Never anyone else's. */
+function greeting(env: C["env"], netid: string): string | null {
+  if (!env.GREETINGS) return null;
+  try { const v = (JSON.parse(env.GREETINGS) as Record<string, unknown>)[netid.toLowerCase()]; return typeof v === "string" && v.trim() ? v.trim().slice(0, 40) : null; } catch { return null; }
+}
+
 export const sessionRoutes = new Hono<App>()
   .get("/me", async (c) => {
     const x = c.var.ctx, u = x.user;
     const [semesters, teams] = await Promise.all([listSemesters(x), listTeams(x)]);
     return c.json({
-      user: { name: u.name, netid: u.netid, memberId: u.memberId, subteamId: u.subteamId, subteamIds: u.subteamIds, execTeamId: u.execTeamId, title: u.title, isAdmin: u.isAdmin, isStaff: isStaff(u), isBoard: isBoard(u), oversees: oversees(u), isNew: u.isNew, canOnboard: canOnboard(u), runsOnboarding: runsOnboarding(u), execAssign: isBoard(u) ? teams.execTeams.map((x) => x.id) : execAssign(u), readOf: readOf(u), isAdvisor: u.isAdvisor, seesAll: seesAll(u), isLead: isLead(u), leadOf: u.leadOf, execLeadOf: u.execLeadOf, demo: u.demo, canDemo: u.canDemo, realName: u.realName },
+      user: { name: u.name, netid: u.netid, memberId: u.memberId, subteamId: u.subteamId, subteamIds: u.subteamIds, execTeamId: u.execTeamId, title: u.title, isAdmin: u.isAdmin, isStaff: isStaff(u), isBoard: isBoard(u), oversees: oversees(u), isNew: u.isNew, canOnboard: canOnboard(u), runsOnboarding: runsOnboarding(u), execAssign: isBoard(u) ? teams.execTeams.map((x) => x.id) : execAssign(u), readOf: readOf(u), isAdvisor: u.isAdvisor, seesAll: seesAll(u), isLead: isLead(u), leadOf: u.leadOf, execLeadOf: u.execLeadOf, demo: u.demo, canDemo: u.canDemo, realName: u.realName, greeting: greeting(c.env, u.realNetid) },
       semester: { id: x.semester.id, name: x.semester.name, startsOn: x.semester.startsOn, endsOn: x.semester.endsOn, status: x.semester.status, isDemo: x.semester.isDemo, settings: x.semester.settings },
       readOnly: x.readOnly, flags: x.flags, flagLabels: FLAGS, semesters, ...teams, now: x.now,
     });

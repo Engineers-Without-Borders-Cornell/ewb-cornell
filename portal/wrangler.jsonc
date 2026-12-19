@@ -33,7 +33,7 @@
       // Secrets, set with `wrangler secret put NAME --env production`:
       // GOOGLE_CLIENT_ID, SESSION_KEY, QR_KEY, OPS_KEY,
       // DRIVE_CLIENT_ID, DRIVE_CLIENT_SECRET, DRIVE_REFRESH_TOKEN, DRIVE_FOLDER_ID,
-      // optional: SLACK_WEBHOOK_URL, EMAIL_API_KEY, EMAIL_FROM
+      // optional: SLACK_WEBHOOK_URL, EMAIL_API_KEY, EMAIL_FROM, GREETINGS
     }
   }
 }

@@ -55,3 +55,18 @@
     .stack td[data-long]::before, .stack td:has([role="group"])::before { position: static; display: block; width: auto; padding-bottom: 0.25rem; }
   }
 }
+
+/* The welcome after signing in (lib/welcome.tsx). Reduced motion already shortens every animation above, so it simply appears and fades. */
+@layer components {
+  .welcome { position: fixed; inset: 0; z-index: 60; display: grid; place-items: center; background: var(--color-page); transition: opacity 520ms var(--ease-out), visibility 520ms; }
+  .welcome[data-out] { opacity: 0; visibility: hidden; pointer-events: none; }
+  .welcome-inner { transition: transform 520ms var(--ease-out); }
+  .welcome[data-out] .welcome-inner { transform: translateY(-14px) scale(0.985); }
+  .welcome-logo { animation: welcome-logo 760ms var(--ease-out) both; }
+  .welcome-rule { transform-origin: center; animation: welcome-rule 680ms 300ms var(--ease-out) both; }
+  .welcome-line { overflow: hidden; }
+  .welcome-line > span { display: inline-block; white-space: pre; animation: welcome-rise 640ms var(--ease-out) both; }
+}
+@keyframes welcome-logo { from { opacity: 0; transform: translateY(10px) scale(0.94); filter: blur(6px); } }
+@keyframes welcome-rule { from { transform: scaleX(0); } }
+@keyframes welcome-rise { from { opacity: 0; transform: translateY(110%); } }
