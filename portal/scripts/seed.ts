@@ -6,6 +6,7 @@ import { DEFAULT_SETTINGS } from "../shared/settings.ts";
 import { addDays, DAY, demoClock, etDate, etToMs, HOUR, weekOf } from "../shared/time.ts";
 import { daysLate } from "../shared/rules.ts";
 import { insert, isRemote, run } from "./d1.ts";
+import { demoTracker } from "./demo-tracker.ts";
 
 type Row = Record<string, unknown>;
 const out: Record<string, Row[]> = {};
@@ -142,6 +143,9 @@ for (const p of active.filter((x) => !x.lead).slice(5, 14)) add("checkin_notes",
   const due = at(["2026-09-18", "2026-10-23", "2026-12-04"][i]!, "23:59"), sv = add("surveys", { id: id("sv"), semesterId: fall.sid, title, url: "https://forms.gle/", dueAt: due });
   if (i < 2) for (const p of active) if (rnd() < p.quality + 0.05) add("survey_statuses", { surveyId: sv.id, memberId: p.id, completedAt: due + (rnd() < 0.1 ? DAY : -DAY), recordedBy: boss });
 });
+
+/* Project tracker */
+for (const [table, rows] of Object.entries(demoTracker(fall.subs))) out[table] = rows;
 
 /* Canvas */
 const dues = ["2026-12-07", "2026-12-04", "2026-09-11", "2026-10-19", "2026-12-07", "2026-09-18", "2026-10-25", "2026-10-30", "2026-12-07", "2026-12-07", "2026-12-04"];

@@ -10,13 +10,14 @@ import { Home } from "./pages/home.tsx";
 import { Login } from "./pages/login.tsx";
 
 const page = <K extends string>(load: () => Promise<Record<K, React.ComponentType>>, name: K) => lazy(async () => ({ default: (await load())[name] }));
-const attendance = () => import("./pages/attendance.tsx"), work = () => import("./pages/work.tsx"), onb = () => import("./pages/onboarding.tsx"), dev = () => import("./pages/development.tsx"), grades = () => import("./pages/grades.tsx"), admin = () => import("./pages/admin.tsx"), present = () => import("./pages/present.tsx");
+const attendance = () => import("./pages/attendance.tsx"), work = () => import("./pages/work.tsx"), onb = () => import("./pages/onboarding.tsx"), dev = () => import("./pages/development.tsx"), grades = () => import("./pages/grades.tsx"), admin = () => import("./pages/admin.tsx"), present = () => import("./pages/present.tsx"), progress = () => import("./pages/progress.tsx");
 const R: [string, React.ComponentType][] = [
   ["/attendance", page(attendance, "MyAttendancePage")], ["/lead/attendance", page(attendance, "LeadAttendance")], ["/lead/attendance/:id", page(attendance, "MeetingPage")], ["/admin/at-risk", page(attendance, "AtRisk")],
   ["/work", page(work, "WorkList")], ["/work/:id", page(work, "WorkDetail")], ["/lead/review", page(work, "ReviewQueue")],
   ["/onboarding/team", page(onb, "TeamOnboarding")], ["/onboarding/subteam", page(onb, "SubteamOnboarding")],
   ["/development", page(dev, "MyDevelopment")], ["/lead/members", page(dev, "Members")], ["/lead/members/:id", page(dev, "MemberPage")], ["/exec", page(dev, "ExecPage")],
   ["/canvas", page(grades, "CanvasPage")], ["/grades", page(grades, "MyGrades")], ["/lead/scores", page(grades, "Gradebook")], ["/lead/surveys", page(grades, "Surveys")],
+  ["/lead/progress", page(progress, "Tracker")], ["/lead/slides", page(progress, "SlideGenerator")],
   ["/admin/roster", page(admin, "Roster")], ["/admin/semester", page(admin, "SemesterPage")], ["/admin/operations", page(admin, "Operations")], ["/admin/audit", page(admin, "AuditLog")],
 ];
 const PresentSession = page(present, "PresentSession"), PresentWeek = page(present, "PresentWeek"), PresentOnboarding = page(present, "PresentOnboarding");
@@ -56,7 +57,7 @@ const places = (me: Me): { label: string; icon: Icon; tabs: Item[] }[] => {
 const manage = (me: Me) => {
   const u = me.user, f = me.flags, lead = u.isLead || u.seesAll, exec = u.execLeadOf.length > 0;
   return ([
-    ["Your team", [["/lead/attendance", "Meetings", "Run check-in, decide excuses, see who came", f.attendance && (lead || exec)], ["/lead/review", "Review work", "Submissions waiting for feedback", f.deliverables && lead], ["/lead/members", "Members", "One person's attendance, standing and notes", f.development && lead], ["/lead/scores", "Scores", "Weekly effort and subteam evaluations", f.gradebook && lead], ["/lead/surveys", "Surveys", "Record who finished each one", lead], ["/exec", "Exec teams", "Assign tasks and mark them complete", f.development && (exec || u.seesAll)]]],
+    ["Your team", [["/lead/progress", "Project tracker", "The weekly snapshot, due Saturdays at 11:59 PM", lead], ["/lead/slides", "Subteam Slide Generator for GBody", "Turn a week into a PowerPoint slide", lead], ["/lead/attendance", "Meetings", "Run check-in, decide excuses, see who came", f.attendance && (lead || exec)], ["/lead/review", "Review work", "Submissions waiting for feedback", f.deliverables && lead], ["/lead/members", "Members", "One person's attendance, standing and notes", f.development && lead], ["/lead/scores", "Scores", "Weekly effort and subteam evaluations", f.gradebook && lead], ["/lead/surveys", "Surveys", "Record who finished each one", lead], ["/exec", "Exec teams", "Assign tasks and mark them complete", f.development && (exec || u.seesAll)]]],
     ["E-Board", [["/admin/at-risk", "At risk", "People close to an absence limit", u.seesAll && f.attendance], ["/admin/roster", "Roster", "Who can sign in, and as what", u.seesAll], ["/admin/semester", "Semester settings", "Dates, rules and what's turned on", u.isStaff], ["/admin/operations", "Exports and backups", "Downloads, storage and the weekly backup", u.seesAll], ["/admin/audit", "Audit log", "Every change, and who made it", u.seesAll]]],
   ] as [string, [string, string, string, boolean][]][]).map(([t, l]) => [t, l.filter((x) => x[3])] as const).filter(([, l]) => l.length);
 };
@@ -97,7 +98,8 @@ function Account({ onClose, onDemo }: { onClose: () => void; onDemo: () => void 
     {!u.demo && real.length > 1 && <div className="mb-5"><Field label="Semester">{(p) => <Select {...p} value={me.semester.id} onChange={(v) => swap.mutate(v)} options={real.map((s) => [s.id, `${s.name}${s.status === "active" ? "" : ` (${s.status})`}`] as const)} />}</Field></div>}
     {u.canDemo && <button className={row} onClick={onDemo}>{u.demo ? "Switch demo person" : "Open demo mode"}</button>}
     <a className={row} href="https://ewbcornell.org">Go to ewbcornell.org</a>
-    <button className={row} onClick={async () => { await api("/auth/logout", { method: "POST" }).catch(() => {}); client.clear(); location.href = "/"; }}>Sign out</button></Dialog>;
+    <a className={row} href="https://ewbcornell.org/privacy/">How the portal uses your information</a>
+    <button className={row} onClick={async () => { await api("/auth/logout", { method: "POST" }).catch(() => {}); client.clear(); location.href = u.demo || import.meta.env.DEV ? "/" : "https://ewbcornell.org/login/"; }}>Sign out</button></Dialog>;
 }
 
 function Bell() {

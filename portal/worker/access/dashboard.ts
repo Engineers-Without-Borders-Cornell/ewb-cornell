@@ -1,4 +1,5 @@
 import { and, asc, desc, eq, gte, inArray, isNull, lte, sql } from "drizzle-orm";
+import { progressDue } from "../../shared/progress.ts";
 import { DAY, etDate, weekOf } from "../../shared/time.ts";
 import * as t from "../db/schema.ts";
 import { attendanceOf, atRiskList, excuseQueue, listMeetings } from "./attendance.ts";
@@ -8,18 +9,21 @@ import { updateDue } from "./onboarding.ts";
 
 export async function dashboard(c: Ctx) {
   const u = c.user, me = u.memberId;
-  const [attendance, meetings, work, refl, group] = await Promise.all([
+  const thisWeek = weekOf(etDate(c.now));
+  const [attendance, meetings, work, refl, group, tracker] = await Promise.all([
     me && c.flags.attendance && !u.isAdvisor ? attendanceOf(c, me) : null,
     c.flags.attendance ? listMeetings(c, { from: c.now, to: c.now + 8 * DAY }) : [],
     c.flags.deliverables ? listDeliverables(c) : [],
     me && c.flags.development ? c.db.select({ id: t.reflections.id, title: t.reflections.title, dueAt: t.reflections.dueAt }).from(t.reflections).where(and(eq(t.reflections.semesterId, c.semester.id), gte(t.reflections.dueAt, c.now - 14 * DAY), lte(t.reflections.dueAt, c.now + 14 * DAY), sql`not exists (select 1 from reflection_responses r where r.reflection_id = ${t.reflections.id} and r.member_id = ${me})`)) : [],
     me && c.flags.onboarding ? c.db.select({ name: t.onboardingGroups.name, submittedAt: t.groupUpdates.submittedAt }).from(t.onboardingGroupMembers).innerJoin(t.onboardingGroups, eq(t.onboardingGroups.id, t.onboardingGroupMembers.groupId)).innerJoin(t.onboardingProjects, and(eq(t.onboardingProjects.id, t.onboardingGroupMembers.projectId), eq(t.onboardingProjects.published, true)))
       .leftJoin(t.groupUpdates, and(eq(t.groupUpdates.groupId, t.onboardingGroups.id), eq(t.groupUpdates.weekOf, weekOf(etDate(c.now))))).where(and(eq(t.onboardingGroupMembers.memberId, me), sql`exists (select 1 from onboarding_phases p where p.project_id = ${t.onboardingProjects.id} and p.due_at > ${c.now})`)) : [],
+    u.leadOf.length && thisWeek >= weekOf(c.semester.startsOn) && etDate(c.now) <= c.semester.endsOn ? c.db.select({ name: t.subteams.name }).from(t.subteams).where(and(inArray(t.subteams.id, u.leadOf), eq(t.subteams.active, true), sql`not exists (select 1 from progress_entries e where e.subteam_id = ${t.subteams.id} and e.week_of = ${thisWeek} and e.submitted_at is not null)`)) : [],
   ]);
   const due: { title: string; dueAt: number; link: string; kind: string }[] = [
     ...work.filter((d) => d.isMine && d.published && (!d.mine?.status || d.mine.status === "draft") && d.dueAt > c.now - 30 * DAY && d.dueAt < c.now + 14 * DAY).map((d) => ({ title: d.title, dueAt: d.dueAt, link: `/work/${d.id}`, kind: "Deliverable" })),
     ...refl.map((r) => ({ title: r.title, dueAt: r.dueAt, link: "/development", kind: "Reflection" })),
     ...group.filter((g) => !g.submittedAt).map((g) => ({ title: `${g.name} weekly update`, dueAt: updateDue(weekOf(etDate(c.now))), link: "/onboarding/team", kind: "Onboarding" })),
+    ...tracker.map((s) => ({ title: `${s.name} project tracker`, dueAt: progressDue(thisWeek), link: "/lead/progress", kind: "Tracker" })),
     ...(attendance?.history.filter((h) => h.makeupOpen && h.makeupDue > c.now - 2 * DAY).map((h) => ({ title: `Make-up form: ${h.title}`, dueAt: h.makeupDue, link: "/attendance", kind: "Make-up" })) ?? []),
   ].sort((a, b) => a.dueAt - b.dueAt);
   const leads = seesAll(u) || isLead(u) || u.execLeadOf.length > 0;

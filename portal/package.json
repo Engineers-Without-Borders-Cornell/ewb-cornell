@@ -18,13 +18,16 @@
     "db:reset": "rm -rf .wrangler/state/v3/d1 && npm run db:migrate && npm run seed",
     "seed": "node scripts/seed.ts --local",
     "admin": "node scripts/admin.ts",
+    "roster": "node scripts/roster.ts",
     "drive:setup": "node scripts/drive-setup.ts"
   },
   "dependencies": {
+    "@fontsource-variable/eb-garamond": "^5.3.1",
     "@tabler/icons-react": "^3.60.0",
     "@tanstack/react-query": "^5.108.9",
     "client-zip": "^2.6.0",
     "drizzle-orm": "^0.45.4",
+    "fflate": "^0.8.4",
     "hono": "^5.0.3",
     "jose": "^6.3.1",
     "pdfjs-dist": "^6.5.438",

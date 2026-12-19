@@ -1,66 +1,49 @@
 import { IconLoader2 } from "@tabler/icons-react";
 import { useEffect, useRef, useState } from "react";
-import { api, ApiError, client, useApi } from "../lib/api.ts";
+import { api, type ApiError, client, useApi } from "../lib/api.ts";
 import { Button, Load, Notice } from "../lib/ui.tsx";
 
 type Config = { clientId: string; nonce: string; dev: { personId: string; name: string }[] | null };
-const RETURN = "ewb_return", STATE = "ewb_state";
-
-/** Google sends people back to "/" with the ID token, or an error, after the # in the address. */
-const fromGoogle = () => { const h = new URLSearchParams(location.hash.slice(1)); return h.has("id_token") || h.has("error") ? h : null; };
+declare global { interface Window { google?: { accounts: { id: { initialize(o: object): void; renderButton(el: HTMLElement, o: object): void } } } } }
 
 /** `held` is set when someone scanned a check-in code before signing in. */
 export function Login({ held }: { held?: string }) {
-  const [back] = useState(fromGoogle);
-  return back ? <Returning params={back} /> : <SignIn held={held} />;
-}
-
-function SignIn({ held }: { held?: string }) {
-  const q = useApi<Config>("/auth/config"), [err, setErr] = useState<string | null>(null), [busy, setBusy] = useState(false), [leaving, setLeaving] = useState(false), [off, setOff] = useState<string | null>(null);
-  /** Same server check as before: Google signs an ID token carrying our nonce, and the Worker verifies it. */
-  function google(d: Config) {
-    setLeaving(true);
-    const state = crypto.randomUUID();
-    sessionStorage.setItem(STATE, state);
-    sessionStorage.setItem(RETURN, location.pathname + location.search);
-    const u = new URL("https://accounts.google.com/o/oauth2/v2/auth");
-    u.search = new URLSearchParams({ client_id: d.clientId, redirect_uri: `${location.origin}/`, response_type: "id_token", scope: "openid email profile", nonce: d.nonce, state, hd: "cornell.edu", prompt: "select_account" }).toString();
-    location.assign(u.toString());
-  }
-  async function dev(personId: string) {
+  const q = useApi<Config>("/auth/config"), [err, setErr] = useState<string | null>(null), [busy, setBusy] = useState(false), [off, setOff] = useState<string | null>(null);
+  async function enter(path: string, body: object) {
     setBusy(true); setErr(null);
-    try { await api("/auth/dev", { body: { personId } }); await client.resetQueries(); }
-    catch (e) { const x = e as ApiError; if (x.message === "not_on_roster") setOff(""); else setErr(x.message); } finally { setBusy(false); }
+    try { await api(path, { body }); await client.resetQueries(); }
+    catch (e) { const x = e as ApiError; if (x.message === "not_on_roster") setOff(String(x.body.email ?? "")); else setErr(x.message); } finally { setBusy(false); }
   }
   if (off !== null) return <Frame><NotOnRoster email={off} /></Frame>;
   return <Frame>
-    <h1 className="text-[2.25rem] sm:text-[2.5rem]">Member Portal</h1>
-    <p className="mt-2 text-muted">{held ? "Sign in to finish checking in." : "Check in to meetings, hand in work and see where you stand."}</p>
-    {held && <div className="mt-5"><Notice title={`Your spot at ${held} is held`}>You aren't checked in yet. Sign in before the meeting ends to finish.</Notice></div>}
-    <div className="mt-7"><Load q={q}>{(d) => d.dev
-      ? <div className="space-y-2">{d.dev.map((p) => <Button key={p.personId} className="w-full" busy={busy} onClick={() => dev(p.personId)}>Continue as {p.name}</Button>)}<p className="text-xs text-muted">Local development sign-in. The live site only offers Google.</p></div>
-      : <><GoogleButton busy={leaving} onClick={() => google(d)} /><p className="mt-3 text-center text-xs text-muted">Use your NetID@cornell.edu Google account.</p></>}</Load></div>
-    {err && <div className="mt-4"><Notice tone="bad">{err}</Notice></div>}
+    <h1>Member Login</h1>
+    {held && <div className="mt-6"><Notice title={`Your spot at ${held} is held`}>You aren't checked in yet. Sign in before the meeting ends to finish.</Notice></div>}
+    <div className="mt-8"><Load q={q}>{(d) => d.dev
+      ? <div className="space-y-2">{d.dev.map((p) => <Button key={p.personId} className="w-full" busy={busy} onClick={() => enter("/auth/dev", { personId: p.personId })}>Continue as {p.name}</Button>)}<p className="text-xs text-muted">Local development sign-in. The live site only offers Google.</p></div>
+      : <GoogleButton config={d} onToken={(credential) => enter("/auth/google", { credential })} onError={setErr} />}</Load></div>
+    {busy && <p role="status" className="mt-4 flex items-center gap-2 text-sm text-muted"><IconLoader2 size={18} className="animate-spin" aria-hidden />Signing you in…</p>}
+    {err && <div className="mt-5"><Notice tone="bad">{err}</Notice></div>}
   </Frame>;
 }
 
-/** Finishes the sign-in Google redirected back with, then returns to where the person started (check-in included). */
-function Returning({ params }: { params: URLSearchParams }) {
-  const ran = useRef(false), [err, setErr] = useState<string | null>(null), [off, setOff] = useState<string | null>(null);
+/**
+ * Google's own button, which opens a popup. It needs only the portal's address under "Authorized JavaScript origins" in Google Cloud.
+ * Sending people to Google and back instead would also need an "Authorized redirect URI", and fails with redirect_uri_mismatch without one.
+ */
+function GoogleButton({ config, onToken, onError }: { config: Config; onToken: (credential: string) => void; onError: (message: string) => void }) {
+  const box = useRef<HTMLDivElement>(null), token = useRef(onToken); token.current = onToken;
+  const { clientId, nonce } = config;
   useEffect(() => {
-    if (ran.current) return; ran.current = true;
-    history.replaceState(null, "", location.pathname + location.search); // keep the token out of the address bar and history
-    const expected = sessionStorage.getItem(STATE), to = sessionStorage.getItem(RETURN) || "/";
-    sessionStorage.removeItem(STATE);
-    if (params.get("error")) return setErr(params.get("error") === "access_denied" ? "Sign-in was cancelled." : "Google couldn't sign you in. Please try again.");
-    if (!expected || params.get("state") !== expected) return setErr("That sign-in expired. Please try again.");
-    api("/auth/google", { body: { credential: params.get("id_token") } })
-      .then(() => { sessionStorage.removeItem(RETURN); location.replace(to); })
-      .catch((e: ApiError) => { if (e.message === "not_on_roster") setOff(String(e.body?.email ?? "")); else setErr(e.message); });
-  }, []);
-  return <Frame>{off !== null ? <NotOnRoster email={off} />
-    : err ? <><h1 className="text-[2.25rem] sm:text-[2.5rem]">Member Portal</h1><div className="mt-5"><Notice tone="bad">{err}</Notice></div><Button className="mt-5 w-full" onClick={() => location.replace(sessionStorage.getItem(RETURN) || "/")}>Try again</Button></>
-    : <p role="status" className="flex items-center justify-center gap-3 py-6 text-muted"><IconLoader2 size={20} className="animate-spin" aria-hidden />Signing you in…</p>}</Frame>;
+    const start = () => {
+      const g = window.google!.accounts.id, el = box.current; if (!el) return;
+      g.initialize({ client_id: clientId, nonce, hd: "cornell.edu", ux_mode: "popup", callback: (r: { credential: string }) => token.current(r.credential) });
+      el.replaceChildren(); g.renderButton(el, { theme: "outline", size: "large", text: "continue_with", shape: "rectangular", logo_alignment: "center", width: Math.min(400, Math.floor(el.clientWidth)) });
+    };
+    if (window.google) return start();
+    const s = document.createElement("script"); s.src = "https://accounts.google.com/gsi/client"; s.async = true; s.onload = start;
+    s.onerror = () => onError("Google sign-in didn't load. Check your connection, or turn off a blocker for this page."); document.head.append(s);
+  }, [clientId, nonce]);
+  return <div ref={box} className="min-h-11" />;
 }
 
 function NotOnRoster({ email }: { email: string }) {
@@ -69,21 +52,12 @@ function NotOnRoster({ email }: { email: string }) {
     <Button kind="plain" className="mt-6 w-full" onClick={() => location.replace("/")}>Try again</Button></>;
 }
 
+/** The chapter photo beside the form, or above it on a phone. */
 function Frame({ children }: { children: React.ReactNode }) {
-  return <main className="flex min-h-dvh flex-col bg-alt px-5 py-10 sm:py-16"><div className="m-auto w-full max-w-[25rem]">
-    <a href="https://ewbcornell.org" aria-label="Go to ewbcornell.org" className="mx-auto block w-fit"><img src="/logo.webp" alt="Engineers Without Borders, Cornell Chapter" width={360} height={216} className="h-24 w-auto sm:h-28" /></a>
-    <div className="mt-8 rounded-2xl border border-line bg-white p-7 shadow-[0_1px_2px_rgb(20_37_59/0.05),0_16px_40px_-20px_rgb(20_37_59/0.22)] sm:p-9">{children}</div>
-    <p className="mt-6 text-center text-sm text-muted">Not a member yet? <a className="link" href="https://ewbcornell.org/apply/">Apply to join</a><span aria-hidden className="mx-2">·</span><a className="link" href="https://ewbcornell.org/privacy/">Privacy</a></p>
-  </div></main>;
-}
-
-/** Follows Google's sign-in button guidelines: white, the four-colour G, #747775 border, #1F1F1F label. */
-function GoogleButton({ onClick, busy }: { onClick: () => void; busy: boolean }) {
-  return <button type="button" onClick={onClick} disabled={busy} className="flex h-12 w-full items-center justify-center gap-3 rounded-[10px] border border-[#747775] bg-white px-4 text-[15px] font-medium text-[#1F1F1F] transition-[background-color,box-shadow] duration-150 hover:bg-[#F8F9FA] hover:shadow-[0_1px_2px_rgb(60_64_67/0.3),0_1px_3px_1px_rgb(60_64_67/0.15)] active:bg-[#EEF0F1] disabled:cursor-wait disabled:opacity-75">
-    {busy ? <IconLoader2 size={20} className="animate-spin text-[#5f6368]" aria-hidden /> : <GoogleG />}<span>{busy ? "Opening Google…" : "Continue with Google"}</span>
-  </button>;
-}
-
-function GoogleG() {
-  return <svg width="20" height="20" viewBox="0 0 48 48" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z" /><path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z" /><path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z" /><path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z" /></svg>;
+  return <main className="flex min-h-dvh flex-col bg-page lg:grid lg:grid-cols-[minmax(0,1.7fr)_minmax(24rem,1fr)]">
+    <img src="/team.webp" alt="The EWB Cornell chapter together on the Duffield Hall stairs" width={1600} height={1066} fetchPriority="high" className="h-[38dvh] w-full bg-alt object-cover object-[50%_55%] lg:h-dvh" />
+    <div className="flex flex-1 px-6 py-10 sm:px-10"><div className="mx-auto w-full max-w-[22rem] lg:my-auto">
+      <a href="https://ewbcornell.org/login/" aria-label="Back to ewbcornell.org" className="mb-8 block w-fit"><img src="/logo.webp" alt="Engineers Without Borders, Cornell Chapter" width={360} height={216} className="h-20 w-auto sm:h-24" /></a>
+      {children}
+    </div></div></main>;
 }

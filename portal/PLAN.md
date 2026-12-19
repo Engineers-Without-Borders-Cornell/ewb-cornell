@@ -199,6 +199,8 @@ The example PDF fits this directly: four phases (April 13, 20, 27 and May 4, 202
 | `grade_categories` | →semester, key, →parent, weight, formula (JSON), sort | U (semester, key) |
 | `weekly_scores` | →member, week_of, score (1 to 5), note, scored_by | U (member, week_of) |
 | `manual_grades` | →member, category key, points, note, entered_by | U (member, category) |
+| `project_snapshots` | →subteam, project, partners, goal, phase, mentor, milestone, version | subteam is the key |
+| `progress_entries` | →subteam, week_of, written_by, seven text answers, submitted_at, version. Leads and E-Board only | U (subteam, week) |
 | `surveys` | →semester, title, url, due_at | (semester, due_at) |
 | `survey_statuses` | →survey, →member, completed_at, recorded_by | U (survey, member); member |
 

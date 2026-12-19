@@ -152,6 +152,20 @@ export const comments = sqliteTable("comments", {
   id: id(), entityType: text().$type<"group_update">().notNull(), entityId: text().notNull(), authorPersonId: text().notNull(), authorName: text().notNull(), body: text().notNull(), at: at().notNull(),
 }, (t) => [index("comments_entity").on(t.entityType, t.entityId, t.at)]);
 
+/* ---------- Weekly project tracker ---------- */
+
+/** What a subteam's project is. One row per subteam, kept current by its leads. */
+export const projectSnapshots = sqliteTable("project_snapshots", {
+  subteamId: text().primaryKey().references(() => subteams.id),
+  project: text().notNull().default(""), partners: text().notNull().default(""), goal: text().notNull().default(""), phase: text().notNull().default(""), mentor: text().notNull().default(""), milestone: text().notNull().default(""),
+  updatedBy: text(), updatedAt: at().notNull(), version: integer().notNull().default(1),
+});
+export const progressEntries = sqliteTable("progress_entries", {
+  id: id(), subteamId: text().notNull().references(() => subteams.id), weekOf: text().notNull(), writtenBy: text().notNull().default(""),
+  summary: text().notNull().default(""), did: text().notNull().default(""), wentWell: text().notNull().default(""), difficult: text().notNull().default(""), decisions: text().notNull().default(""), nextActions: text().notNull().default(""), lookingAhead: text().notNull().default(""),
+  submittedAt: at(), updatedBy: text(), updatedAt: at().notNull(), version: integer().notNull().default(1),
+}, (t) => [uniqueIndex("progress_week").on(t.subteamId, t.weekOf)]);
+
 export const checklistItems = sqliteTable("checklist_items", {
   id: id(), subteamId: text().notNull().references(() => subteams.id), title: text().notNull(), description: text().notNull().default(""),
   kind: text().$type<"done" | "proof" | "signoff">().notNull(), dueAt: at(), sort: integer().notNull().default(0), active: bool().notNull().default(true),

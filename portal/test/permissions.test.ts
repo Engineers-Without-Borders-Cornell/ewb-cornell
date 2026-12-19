@@ -40,6 +40,7 @@ type Case = [method: string, path: string, body: unknown, allowed: readonly (typ
 const staff = ["board", "root"] as const, see = [...staff, "advisor"] as const, leads1 = ["lead1", "lead1b", ...staff] as const, anyLead = ["lead1", "lead1b", "lead2", ...see] as const, notAdmin = WHO.filter((w) => w !== "root"), mem = WHO.filter((w) => w !== "root");
 const week = "2026-01-05";
 const dl = { subteamId: "s1", title: "New", description: "", kind: "weekly", weekOf: week, dueAt: now, points: 5, isMajor: false, uploadRequired: false, published: false };
+const snap = { project: "Garden", partners: "", goal: "", phase: "", mentor: "", milestone: "" }, entry = { writtenBy: "lead1", summary: "s", did: "", wentWell: "", difficult: "", decisions: "", nextActions: "", lookingAhead: "", submit: true };
 const CASES: Case[] = [
   // Reading one member's record
   ["GET", "/attendance/member/ann", undefined, ["ann", "lead1", "lead1b", ...see], "/attendance/member/:id"],
@@ -91,6 +92,9 @@ const CASES: Case[] = [
   ["GET", "/exports/gradebook", undefined, see],
   ["GET", "/canvas", undefined, "all"], ["POST", "/canvas/assignments", { name: "n", dueAt: null, points: 1, url: "" }, staff], ["PUT", "/canvas/assignments/ca", { name: "Attendance", dueAt: null, points: 36, url: "" }, staff, "/canvas/assignments/:id"],
   ["POST", "/canvas/imports", { hasSisUserId: false, columns: [{ header: "Attendance (1)", name: "Attendance", points: 36 }], rows: [] }, staff], ["GET", "/exports/canvas-attendance", undefined, see],
+  // Project tracker: every lead reads, each subteam's own leads write
+  ["GET", "/progress", undefined, anyLead], ["GET", "/progress/s1", undefined, anyLead, "/progress/:subteamId"],
+  ["PUT", "/progress/s1/snapshot", { ...snap, version: 0 }, leads1, "/progress/:subteamId/snapshot"], ["PUT", `/progress/s1/weeks/${week}`, { ...entry, version: 0 }, leads1, "/progress/:subteamId/weeks/:week"], ["PUT", `/progress/s2/weeks/${week}`, { ...entry, version: 0 }, ["lead2", ...staff], "/progress/:subteamId/weeks/:week"],
   // Administration
   ["GET", "/roster", undefined, see], ["POST", "/roster/import", { apply: false, rows: [{ netid: "zz1", name: "Z" }] }, staff], ["PATCH", "/members/ann", { credits: 2 }, staff, "/members/:id"], ["PUT", "/flags/canvas", { enabled: true }, staff, "/flags/:key"],
   ["PATCH", "/semesters/sem", { name: "Test Term" }, staff, "/semesters/:id"], ["POST", "/semesters", { name: "n", startsOn: "2030-01-01", endsOn: "2030-05-01" }, staff], ["POST", "/subteams", { name: "Another" }, ["board"]], ["PUT", "/subteams/s2", { name: "Business" }, staff, "/subteams/:id"],

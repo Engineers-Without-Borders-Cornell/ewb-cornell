@@ -1100,11 +1100,16 @@ html.scroll-locked .rail { right: calc(24px + var(--sbw, 0px)); }
 @media (max-width: 768px) {
   .nav-login-icon {
     display: flex; align-items: center; justify-content: center;
-    width: 44px; height: 44px; border-radius: var(--radius);
-    color: var(--ink); font-size: 1.35rem;
+    position: relative; gap: 6px; height: 36px; margin-right: 4px; padding: 0 12px;
+    border: 1px solid var(--border-strong); border-radius: var(--radius); background: transparent;
+    color: var(--ink); font-size: .9rem; font-weight: 600; white-space: nowrap;
     -webkit-tap-highlight-color: transparent; touch-action: manipulation;
     transition: opacity .25s var(--ease-out) !important;
   }
+  .nav-login-icon .ti { font-size: 1.1em; line-height: 1; }
+  @media (max-width: 350px) { .nav-login-icon { padding: 0 9px; margin-right: 0; } }
+  /* Keeps the tap area 44px tall without making the button look bigger. */
+  .nav-login-icon::before { content: ''; position: absolute; inset: -5px 0; }
   /* The drawer has its own login button, so the bar icon steps aside. */
   .menu-open .nav-login-icon { opacity: 0; pointer-events: none; }
 }

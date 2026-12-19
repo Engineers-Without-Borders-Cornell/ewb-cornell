@@ -59,7 +59,7 @@ In [Google Cloud](https://console.cloud.google.com), create a project called `EW
 
 1. Open **Google Auth Platform** and set up the consent screen. The audience is **External**, because the club's Gmail isn't part of Cornell's Google Workspace.
 2. Under **Audience**, press **Publish app** so the status is **In production**. In Testing, only listed test users can sign in.
-3. Under **Clients**, create a **Web application** client. Add your portal's address (no slash at the end) as an authorized JavaScript origin.
+3. Under **Clients**, create a **Web application** client. Add your portal's address (no slash at the end) as an **Authorized JavaScript origin**. Leave **Authorized redirect URIs** empty: sign-in uses Google's popup button. If Google ever says `redirect_uri_mismatch`, someone has changed the button to a redirect.
 4. Copy the client ID. It's used in step 5. Sign-in doesn't use the client secret.
 
 The portal asks members only for their name and email, so Google doesn't need to review it. It accepts `cornell.edu` accounts only, and only people on the roster.
@@ -126,9 +126,9 @@ Check the semester's dates and the G-Body calendar in **Semester settings** and 
 
 Notifications always appear in the portal. To send them elsewhere too, set `SLACK_WEBHOOK_URL`, or `EMAIL_API_KEY` and `EMAIL_FROM` (a [Resend](https://resend.com) account), with `wrangler secret put`, then turn them on in **Semester settings**. Messages carry counts, never names or grades.
 
-## Connect the website's login page
+## Connected to the website's login page
 
-`/login/` on ewbcornell.org says the portal is in development. Once Google sign-in works on the live portal, open `login/index.html` in the repository's main folder, replace the disabled button with the link shown in the comment above it, and update the two sentences around it.
+`/login/` on ewbcornell.org has one button, which opens the portal. The logo on the portal's sign-in page and **Sign out** both go back to it. If the portal's address changes, update the link in `login/index.html` in the repository's main folder, `web/src/pages/login.tsx` and `web/src/App.tsx`.
 
 ## Deploy a change
 
@@ -149,7 +149,20 @@ To change the database, edit `worker/db/schema.ts`, run `npm run db:generate`, r
 4. Add the G-Body dates in **Meetings**, skipping breaks. Subteam leads add their own.
 5. Press **Make it live**. The old semester's final standings are saved and it becomes read-only. Anyone not on the new roster can no longer sign in.
 
+### Project tracker and GBody slides
+
+Subteam leads fill in **Manage > Project tracker** each week, due Saturday at 11:59 PM New York time. Every lead can read every subteam's entries; only a subteam's own leads and E-Board can change them. **Subteam Slide Generator for GBody** turns an entry into a PowerPoint slide. The slide is made in the browser, and a template someone chooses never leaves their computer.
+
+`public/ewb-template.pptx` is the EWB Cornell Template cut down to its title layout. To change the look, edit that layout in PowerPoint and save over the file. It's public, so keep anything private out of it.
+
 ### The roster file
+
+For a first setup you can load this file without signing in. Keep it in `private/`, which git ignores:
+
+```bash
+npm run roster -- private/roster.csv --remote
+```
+
 
 | Column | Notes |
 |---|---|
