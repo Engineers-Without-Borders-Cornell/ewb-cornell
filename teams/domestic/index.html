@@ -24,7 +24,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@tabler/icons-webfont@3.6.0/dist/tabler-icons.min.css">
-  <link rel="stylesheet" href="../../css/style.css?v=129">
+  <link rel="stylesheet" href="../../css/style.css?v=130">
   <link rel="stylesheet" href="../../css/pages.css?v=125">
   <link rel="stylesheet" media="print" href="../../css/print.css?v=125">
   <script>document.documentElement.classList.add('js');</script>
@@ -49,9 +49,10 @@
           <li><a href="/projects/">Projects</a></li>
           <li><a href="/gallery/">Gallery</a></li>
           <li><a href="/sponsors/">Sponsors</a></li>
-          <li><a href="/login/" class="nav-login"><span>Member </span>Login</a></li>
+          <li><a href="/login/" class="nav-login" aria-label="Member login"><i class="ti ti-lock" aria-hidden="true"></i><span><span class="nav-login-member">Member </span>Login</span></a></li>
           <li><a href="/apply/" class="nav-cta">Apply Now</a></li>
         </ul>
+        <a href="/login/" class="nav-login-icon" aria-label="Member login"><i class="ti ti-lock" aria-hidden="true"></i></a>
         <button class="hamburger" id="hamburger" aria-label="Open menu" aria-expanded="false"><span></span><span></span><span></span></button>
       </div>
     </div>
@@ -64,7 +65,7 @@
   
   <a href="/gallery/">Gallery</a>
   <a href="/sponsors/">Sponsors</a>
-  <a href="/login/">Member Login</a>
+  <a href="/login/" class="mobile-login"><i class="ti ti-lock" aria-hidden="true"></i>Member Login</a>
   <a href="/apply/" class="mobile-cta">Apply Now →</a>
 </nav>
 

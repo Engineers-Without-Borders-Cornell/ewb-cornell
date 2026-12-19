@@ -34,6 +34,10 @@
 .nav:not(.scrolled) .hamburger.open span { background: var(--ink); }
 .nav:not(.scrolled) .nav-links a { color: rgba(255,255,255,.82); }
 .nav:not(.scrolled) .nav-links a:hover, .nav:not(.scrolled) .nav-links a.active { color: #fff; }
+/* Member Login over the dark hero: white outline and lock until the bar turns solid. */
+.nav:not(.scrolled) .nav-links a.nav-login { color: #fff; border-color: rgba(255,255,255,.55); }
+@media (hover: hover) { .nav:not(.scrolled) .nav-links a.nav-login:hover { color: #fff; border-color: #fff; background: rgba(255,255,255,.12); } }
+.nav:not(.scrolled) .nav-login-icon { color: #fff; }
 .nav:not(.scrolled) .nav-logo-mark { background: #fff; color: var(--accent-solid); }
 /* White logo over the dark photographic hero (light mode); dark mode already white */
 .nav:not(.scrolled) .nav-logo-img { filter: brightness(0) saturate(100%) invert(1); }

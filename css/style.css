@@ -1069,8 +1069,57 @@ html.scroll-locked .rail { right: calc(24px + var(--sbw, 0px)); }
 ============================================================= */
 .nav-links a, .nav-cta { white-space: nowrap; }
 
-/* "Member Login" shortens to "Login" where the bar is tight. */
-@media (min-width: 769px) and (max-width: 1080px) { .nav-login span { display: none; } }
+/* =============================================================
+   MEMBER LOGIN
+   Computers: an outlined lock button of its own, beside Apply Now.
+   Phones: a lock icon next to the menu button, plus an outlined
+   button above Apply Now inside the menu.
+============================================================= */
+.nav-links a.nav-login {
+  display: inline-flex; align-items: center; gap: 6px;
+  /* Same 32px height as Apply Now beside it. */
+  height: 32px; margin: 0 4px 0 10px; padding: 0 14px;
+  border: 1px solid var(--border-strong); border-radius: var(--radius);
+  color: var(--ink); font-weight: 600;
+  transition: color .18s ease, border-color .18s ease, background-color .18s ease !important;
+}
+.nav-links a.nav-login::after { display: none; }
+.nav-login .ti { font-size: 1.1em; line-height: 1; }
+.nav-links a.nav-login.active { color: var(--accent-ink); border-color: var(--accent-ink); background: var(--accent-soft); }
+@media (hover: hover) {
+  .nav-links a.nav-login:hover { color: var(--accent-ink); border-color: var(--accent-ink); background: var(--accent-soft); }
+}
+/* Tight bars: "Login" alone, then the lock alone. */
+@media (min-width: 769px) and (max-width: 1080px) { .nav-login-member { display: none; } }
+@media (min-width: 769px) and (max-width: 950px) {
+  .nav-links a.nav-login { margin-left: 6px; padding: 0 10px; }
+  .nav-links a.nav-login > span { display: none; }
+}
+
+.nav-login-icon { display: none; }
+@media (max-width: 768px) {
+  .nav-login-icon {
+    display: flex; align-items: center; justify-content: center;
+    width: 44px; height: 44px; border-radius: var(--radius);
+    color: var(--ink); font-size: 1.35rem;
+    -webkit-tap-highlight-color: transparent; touch-action: manipulation;
+    transition: opacity .25s var(--ease-out) !important;
+  }
+  /* The drawer has its own login button, so the bar icon steps aside. */
+  .menu-open .nav-login-icon { opacity: 0; pointer-events: none; }
+}
+
+.mobile-menu .mobile-login {
+  display: flex; align-items: center; justify-content: center; gap: 8px;
+  margin-top: 22px; padding: 13px 24px;
+  border: 1px solid var(--border-strong); border-radius: var(--radius);
+  color: var(--ink);
+}
+.mobile-menu .mobile-login .ti { font-size: 1.2em; }
+.mobile-menu .mobile-login + .mobile-cta { margin-top: 10px; }
+@media (hover: hover) {
+  .mobile-menu .mobile-login:hover { padding-left: 24px; color: var(--accent-ink); border-color: var(--accent-ink); background: var(--accent-soft); }
+}
 
 @media (min-width: 769px) and (max-width: 950px) {
   .nav-links { gap: 0; }
