@@ -1,0 +1,260 @@
+# EWB Cornell Member Portal
+
+Attendance, deliverables, onboarding and standing for Engineers Without Borders at Cornell. It is one Cloudflare Worker that serves the website and its API, with a D1 database, and it runs on free plans with no payment method.
+
+**Contents:** [Run it locally](#run-it-locally) · [First-time setup](#first-time-setup) · [Deploy a change](#deploy-a-change) · [Each semester](#each-semester) · [Backups and restoring](#backups-and-restoring) · [Handover checklist](#handover-checklist) · [How the code is laid out](#how-the-code-is-laid-out) · [Limits and known gaps](#limits-and-known-gaps)
+
+**This folder sits in the public website repository, so anyone can read the code.** Every grade and attendance record here is a private education record. Never put a real roster, a database export or a key in this repository. The `private/` folder is ignored by git for that reason.
+
+## Run it locally
+
+You need [Node](https://nodejs.org) 22 or newer. No accounts are required.
+
+```bash
+cd portal
+npm install
+npm run db:reset   # creates a local database and fills it with invented people
+npm run dev        # http://localhost:8787
+```
+
+Choose **Continue as Local Admin**, then **Open demo mode** to look around Fall 2026 as any role. That button exists only on localhost. The live site offers Google alone.
+
+| Command | What it does |
+|---|---|
+| `npm test` | All tests, against a real local database |
+| `npm run typecheck` | Checks types |
+| `npm run check:access` | Fails if code outside `worker/access` reads member data |
+| `npm run db:reset` | Wipes the **local** database and fills it again |
+
+Stop the dev server before `db:reset`.
+
+## First-time setup
+
+Do all of this signed in as the club's account, **ewbcornell@gmail.com**. Never use a personal NetID or personal Gmail, or the portal leaves when you do. Allow about an hour.
+
+### 1. GitHub
+
+The portal lives in the `portal/` folder of the website's repository. Run every command in this guide from that folder. The website stays on GitHub Pages exactly as before, with no change to its hosting or DNS. GitHub Pages only serves static files and can't run the portal's server code, so the portal runs separately on Cloudflare at its own `workers.dev` address, and the website's Member Login button links there. `_config.yml` in the repository's main folder keeps this source code off ewbcornell.org. Make ewbcornell@gmail.com an owner of the organization alongside the current E-Board admins.
+
+### 2. Cloudflare
+
+Create a free account with two-factor sign-in. Skip anything that asks for a card. Then:
+
+```bash
+npx wrangler login
+npx wrangler d1 create ewb-portal
+```
+
+Copy the `database_id` it prints into `wrangler.jsonc`, replacing `REPLACE_WITH_DATABASE_ID`. Then:
+
+```bash
+npm run deploy
+```
+
+It prints your address, such as `https://ewb-portal.<account>.workers.dev`. Sign-in won't work yet.
+
+### 3. Google sign-in
+
+In [Google Cloud](https://console.cloud.google.com), create a project called `EWB Portal`.
+
+1. Open **Google Auth Platform** and set up the consent screen. The audience is **External**, because the club's Gmail isn't part of Cornell's Google Workspace.
+2. Under **Audience**, press **Publish app** so the status is **In production**. In Testing, only listed test users can sign in.
+3. Under **Clients**, create a **Web application** client. Add your portal's address (no slash at the end) as an authorized JavaScript origin.
+4. Copy the client ID. It's used in step 5. Sign-in doesn't use the client secret.
+
+The portal asks members only for their name and email, so Google doesn't need to review it. It accepts `cornell.edu` accounts only, and only people on the roster.
+
+### 4. Google Drive, where files are kept
+
+In the same Google Cloud project:
+
+1. Under **APIs & Services**, turn on the **Google Drive API**.
+2. Under **Clients**, create a second client of type **Desktop app** and download its JSON file.
+3. Run the command below and open the link it prints, signed in as the club's account.
+
+```bash
+npm run drive:setup -- ~/Downloads/client_secret_XXXX.json
+```
+
+This creates two folders in the club's Drive, **EWB Portal Files** and **EWB Portal Backups**, and saves four keys to `private/drive-secrets.json`. The portal can see only files it made itself, nothing else in the Drive.
+
+Don't share those folders or open them to a link. Someone with folder access could read every submission without going through the portal. Leave the **EWB Portal Backups** folder where it is, since the backup finds it by name. Deleting files in **EWB Portal Files** breaks downloads in the portal.
+
+### 5. Secrets
+
+```bash
+npx wrangler secret bulk private/drive-secrets.json --env production
+```
+
+```bash
+npx wrangler secret put GOOGLE_CLIENT_ID --env production
+```
+
+```bash
+openssl rand -hex 32 | npx wrangler secret put SESSION_KEY --env production
+```
+
+```bash
+openssl rand -hex 32 | npx wrangler secret put QR_KEY --env production
+```
+
+`OPS_KEY` is needed here and in GitHub (see [Backups](#backups-and-restoring)), so generate it with `openssl rand -hex 32`, keep a copy for a moment, and paste it when asked:
+
+```bash
+npx wrangler secret put OPS_KEY --env production
+```
+
+Until all of these exist, the portal refuses to sign anyone in. To change one later, run its command again. Changing `SESSION_KEY` signs everyone out.
+
+### 6. Semesters, the first admin and the roster
+
+```bash
+npm run seed -- --remote
+```
+
+Run that **once only**. It creates an empty Spring 2027 and the Fall 2026 demo. Then make yourself the first admin:
+
+```bash
+npm run admin -- abc123 "Your Name" --remote
+```
+
+Sign in to the portal, open **Roster**, and import the roster CSV. After that, set yourself to E-Board on the roster and add a second admin, so one person leaving can't lock everyone out.
+
+Check the semester's dates and the G-Body calendar in **Semester settings** and **Meetings** before the first meeting. Run through a check-in with two or three phones before relying on it with sixty.
+
+### Optional: email and Slack
+
+Notifications always appear in the portal. To send them elsewhere too, set `SLACK_WEBHOOK_URL`, or `EMAIL_API_KEY` and `EMAIL_FROM` (a [Resend](https://resend.com) account), with `wrangler secret put`, then turn them on in **Semester settings**. Messages carry counts, never names or grades.
+
+## Connect the website's login page
+
+`/login/` on ewbcornell.org says the portal is in development. Once Google sign-in works on the live portal, open `login/index.html` in the repository's main folder, replace the disabled button with the link shown in the comment above it, and update the two sentences around it.
+
+## Deploy a change
+
+```bash
+npm test
+npm run deploy
+```
+
+Always use `npm run deploy`, never plain `wrangler deploy`. The script targets the live site and applies database changes first.
+
+To change the database, edit `worker/db/schema.ts`, run `npm run db:generate`, read the SQL it writes, and back up first. Never edit a migration that has already been applied.
+
+## Each semester
+
+1. **Semester settings → New semester.** It copies teams, rules and what's turned on from the semester you're viewing. You're switched to the new one, which members can't see yet.
+2. Check the rules against the new syllabus: absence limits, points and the percentage for an S. All of them are editable there.
+3. **Roster → Import a CSV.** You see every change before anything is saved. Include yourself as E-Board.
+4. Add the G-Body dates in **Meetings**, skipping breaks. Subteam leads add their own.
+5. Press **Make it live**. The old semester's final standings are saved and it becomes read-only. Anyone not on the new roster can no longer sign in.
+
+### The roster file
+
+| Column | Notes |
+|---|---|
+| `netid`, `name` | Required |
+| `subteam` | Must match a subteam's name |
+| `roles` | `member`, `subteam_lead`, `exec_lead`, `eboard`, `advisor`. Separate several with `;` |
+| `credits`, `exec_team`, `title` | Optional |
+| `course` | `3400`, `1400` or `none`. 1400 members are graded on attendance and deliverables only |
+| `login_email` | Only if it isn't `<netid>@cornell.edu`. Use the address Google shows after sign-in |
+| `is_new`, `joined_on` | Meetings before `joined_on` don't count for that person |
+
+Importing never removes anyone. To remove someone, open them on the roster and turn off **Active**. That signs them out at once and keeps their records.
+
+## Backups and restoring
+
+`.github/workflows/portal-backup.yml`, in the repository's main folder, runs on Sunday nights once `BACKUP_PUBLIC_KEY` is set. GitHub pauses scheduled runs in a public repository after 60 days without activity, so check on it after long breaks. It exports the database, encrypts it, and copies it to **EWB Portal Backups** in the club's Drive. It only ever adds files. It also reports to the portal, which shows the result under **Exports and backups** and warns E-Board if backups stop or the Drive passes 80%.
+
+### Set it up
+
+1. Install [age](https://github.com/FiloSottile/age) and run `age-keygen -o ewb-backup-key.txt`. **Put that whole file in the E-Board's password manager, then delete it from your computer.** Without it, no backup can be opened.
+2. In Cloudflare, create an API token with one permission, **Account → D1 → Edit**.
+3. In the GitHub repository, open **Settings → Secrets and variables → Actions** and add:
+
+| Secrets | From |
+|---|---|
+| `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID` | Step 2, and the Cloudflare dashboard |
+| `DRIVE_CLIENT_ID`, `DRIVE_CLIENT_SECRET`, `DRIVE_REFRESH_TOKEN` | `private/drive-secrets.json` |
+| `OPS_KEY` | The same value as in step 5 above |
+
+| Variables | Value |
+|---|---|
+| `BACKUP_PUBLIC_KEY` | The `age1…` line from step 1. It's safe to show |
+| `PORTAL_URL` | The portal's address, no slash at the end |
+| `BACKUP_FREQUENCY` | Optional. `monthly` runs it on the first Sunday only |
+
+4. Open **Actions → Portal backup → Run workflow** and check that it appears in the portal. Then delete `private/drive-secrets.json`.
+
+### Restore
+
+**For a mistake in the last 7 days,** Cloudflare can rewind the live database. This replaces everything since that time, so agree on it first:
+
+```bash
+npx wrangler d1 time-travel restore ewb-portal --env production --timestamp=2027-02-08T15:00:00Z
+```
+
+**From a backup file,** load it into a new database, so the old one stays untouched:
+
+```bash
+age -d -i ewb-backup-key.txt -o dump.sql ewb-portal-2027-02-07.sql.age
+```
+
+```bash
+npx wrangler d1 create ewb-portal-restored
+```
+
+```bash
+npx wrangler d1 execute ewb-portal-restored --remote --file dump.sql
+```
+
+Put the new database's name and ID in the `production` section of `wrangler.jsonc`, and update the database name in `package.json`, `scripts/d1.ts` and `backup.yml`. Run `npm run deploy`, check the portal, then delete `dump.sql`. Practice this once a year.
+
+### What isn't backed up
+
+Uploaded files live in the club's Drive and **have no automatic second copy**. A file deleted there stays in Drive's trash for 30 days. For a real second copy, download each week's ZIP from **Exports and backups**, and keep it somewhere access-controlled.
+
+## Handover checklist
+
+Every semester:
+
+- [ ] Review the owners of the GitHub organization and remove people who have left.
+- [ ] Review portal admins. Keep at least two.
+- [ ] Check that the last backup worked, and how full the Drive is.
+
+When E-Board changes, also:
+
+- [ ] Change the ewbcornell@gmail.com password, and set its recovery phone and email to the incoming E-Board.
+- [ ] Sign that account out of other devices, and replace its two-factor method and backup codes.
+- [ ] Hand over the password manager, including `ewb-backup-key.txt`.
+- [ ] Run `npm run drive:setup` again if backups or uploads stop. A password change can disconnect Drive. Then update the Drive values in both Cloudflare and GitHub. This makes new folders. Uploaded files stay where they are and keep working, as long as you use the same Google Cloud client.
+- [ ] Walk the next maintainer through one deploy and one practice restore.
+
+Everything the portal depends on belongs to ewbcornell@gmail.com: Cloudflare, the Google Cloud project, the Drive, and any email or Slack connection.
+
+## How the code is laid out
+
+```
+shared/          rules both sides use: limits, grades, dates, CSV, file types
+worker/access/   the only code that may read or change member data. Permissions live here.
+worker/routes/   web addresses and input checks, no database code
+worker/db/       tables
+web/src/pages/   screens
+scripts/         seed, first admin, Drive setup, dump ordering
+test/            permissions for every route and role, rules, full flows
+```
+
+If you add a route, `test/permissions.test.ts` fails until you state who may use it. That is deliberate. [PLAN.md](PLAN.md) has the permission table, the formulas and the reasons behind decisions.
+
+Two traps:
+
+- Use `rawStmt` for hand-written SQL inside a batch. Drizzle's `db.run` with values can't be batched.
+- Get the database from `openDb`. Plain D1 batches mix up columns that share a name across joined tables.
+
+## Limits and known gaps
+
+- **Free plan:** 100,000 requests a day, and 50 database queries and 10 ms of CPU per request. The heaviest pages stay under 30 queries, which a test enforces.
+- **Storage:** the Drive's 15 GB is shared with the club's Gmail. The portal stops taking uploads at 12 GB (`STORAGE_CAP_GB`).
+- **Rotating codes slow down sharing but can't prevent it.** Someone in the room could forward the link within about 40 seconds. Device flags, the headcount on the screen and the optional location check are there to catch that.
+- **Computed standings are an estimate.** Canvas and the faculty advisor decide the grade.

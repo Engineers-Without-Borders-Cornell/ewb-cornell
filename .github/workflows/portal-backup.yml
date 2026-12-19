@@ -1,0 +1,82 @@
+# Exports the live database, encrypts it, and copies it to the club's Google Drive. Setup and restore steps are in portal/README.md.
+name: Portal backup
+on:
+  schedule:
+    - cron: "17 3 * * 1" # Sunday, 10:17 PM in New York (11:17 PM in summer)
+  workflow_dispatch:
+permissions: { contents: read }
+concurrency: portal-backup
+defaults: { run: { working-directory: portal } }
+jobs:
+  backup:
+    # Does nothing until the portal is live and its backup key is set.
+    if: vars.BACKUP_PUBLIC_KEY != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      EVERY: ${{ vars.BACKUP_FREQUENCY || 'weekly' }} # set the repository variable to "monthly" to run on the first Sunday only
+    steps:
+      - name: Is one due?
+        id: due
+        working-directory: .
+        run: |
+          day=$((10#$(TZ=America/New_York date +%d)))
+          if [ "$GITHUB_EVENT_NAME" = schedule ] && [ "$EVERY" = monthly ] && [ "$day" -gt 7 ]; then echo "Not the first Sunday, so skipping."; else echo "go=1" >> "$GITHUB_OUTPUT"; fi
+      - if: steps.due.outputs.go
+        uses: actions/checkout@v4
+      - if: steps.due.outputs.go
+        uses: actions/setup-node@v4
+        with: { node-version: 24, cache: npm, cache-dependency-path: portal/package-lock.json }
+      - if: steps.due.outputs.go
+        run: |
+          npm ci
+          sudo apt-get update -q && sudo apt-get install -yq age rclone
+      - name: Export, encrypt and copy to Drive
+        id: backup
+        if: steps.due.outputs.go
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          BACKUP_PUBLIC_KEY: ${{ vars.BACKUP_PUBLIC_KEY }}
+          RCLONE_CONFIG_CLUB_TYPE: drive
+          RCLONE_CONFIG_CLUB_SCOPE: drive.file
+          RCLONE_CONFIG_CLUB_CLIENT_ID: ${{ secrets.DRIVE_CLIENT_ID }}
+          RCLONE_CONFIG_CLUB_CLIENT_SECRET: ${{ secrets.DRIVE_CLIENT_SECRET }}
+          DRIVE_REFRESH_TOKEN: ${{ secrets.DRIVE_REFRESH_TOKEN }}
+        run: |
+          set -euo pipefail
+          case "$BACKUP_PUBLIC_KEY" in age1*) ;; *) echo "Set the repository variable BACKUP_PUBLIC_KEY first. The database is never copied unencrypted." >&2; exit 1;; esac
+          RCLONE_CONFIG_CLUB_TOKEN=$(jq -nc '{access_token:"expired",token_type:"Bearer",refresh_token:env.DRIVE_REFRESH_TOKEN,expiry:"2020-01-01T00:00:00Z"}')
+          export RCLONE_CONFIG_CLUB_TOKEN
+          out="$RUNNER_TEMP/out"; mkdir -p "$out"
+          file="ewb-portal-$(TZ=America/New_York date +%Y-%m-%d).sql.age"
+          npx wrangler d1 export ewb-portal --env production --remote --output "$RUNNER_TEMP/dump.sql"
+          node scripts/order-dump.ts "$RUNNER_TEMP/dump.sql" # otherwise the file can't be restored
+          age -r "$BACKUP_PUBLIC_KEY" -o "$out/$file" "$RUNNER_TEMP/dump.sql"
+          rm "$RUNNER_TEMP/dump.sql"
+          # copy, never sync: nothing is ever deleted from Drive by this job.
+          rclone copy "$out" "club:EWB Portal Backups"
+          rclone check "$out" "club:EWB Portal Backups" --one-way
+          echo "bytes=$(stat -c %s "$out/$file")" >> "$GITHUB_OUTPUT"
+          usage=$(rclone about club: --json)
+          echo "Drive usage: $usage"
+          # Counts Gmail and Photos too, since they share the same 15 GB.
+          jq -r 'if (.total // 0) > 0 then "percent=\((((.total - .free) / .total) * 1000 | round) / 10)\ngb=\(((.total - .free) / 1073741824 * 100 | round) / 100)" else empty end' <<< "$usage" >> "$GITHUB_OUTPUT"
+      - name: Tell the portal how it went
+        if: always() && steps.due.outputs.go
+        working-directory: .
+        env:
+          OPS_KEY: ${{ secrets.OPS_KEY }}
+          PORTAL_URL: ${{ vars.PORTAL_URL }}
+          OK: ${{ steps.backup.outcome == 'success' }}
+          BYTES: ${{ steps.backup.outputs.bytes }}
+          PERCENT: ${{ steps.backup.outputs.percent }}
+          GB: ${{ steps.backup.outputs.gb }}
+        run: |
+          set -euo pipefail
+          body=$(jq -nc '{at: now, ok: (env.OK == "true"), everyDays: (if env.EVERY == "monthly" then 35 else 7 end)}
+            + (if env.BYTES != "" then {dumpBytes: (env.BYTES | tonumber)} else {} end)
+            + (if env.PERCENT != "" then {driveUsedPercent: (env.PERCENT | tonumber), driveUsedGb: (env.GB | tonumber)} else {} end)
+            + (if env.OK == "true" then {} else {message: "See the Backup run on GitHub"} end)')
+          sig=$(printf %s "$body" | openssl dgst -sha256 -hmac "$OPS_KEY" -hex | sed 's/^.* //')
+          curl -fsS --retry 3 -H "content-type: application/json" -H "x-signature: $sig" --data-raw "$body" "$PORTAL_URL/api/ops/backup-report"

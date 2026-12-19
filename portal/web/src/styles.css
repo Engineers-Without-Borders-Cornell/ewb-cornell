@@ -1,0 +1,57 @@
+@import "tailwindcss";
+
+/* Gambarino, a free font from Fontshare. It loads from their server, which keeps the font file out of this public repository. */
+@font-face {
+  font-family: "Gambarino"; font-weight: 400; font-style: normal; font-display: swap;
+  src: url("https://cdn.fontshare.com/wf/ZINX7PW4XMYISLZAZKYY4QHYYHYNPKAV/Z54IGKTR4PBLA5KTYL3IDQZHFQPJJVNZ/6KBHT5NXCZVM6GHTPKGIR6DXZLQAYIFK.woff2") format("woff2");
+}
+
+/* Colors match css/style.css on ewbcornell.org. */
+@theme {
+  --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-display: "Gambarino", "Iowan Old Style", Georgia, serif;
+  --text-xs: 0.8125rem; --text-xs--line-height: 1.45; --text-sm: 0.9375rem; --text-sm--line-height: 1.5;
+  --radius-lg: 10px;
+  --color-brand: #1D73C6; --color-brand-ink: #1A66B0; --color-brand-deep: #155C96; --color-brand-soft: #E7F0FD;
+  --color-ink: #14253B; --color-muted: #4B607A; --color-line: #DDE4EF; --color-line-strong: #8492A8; --color-page: #F9F9F9; --color-alt: #EEF2FA;
+  --color-good: #1F7A52; --color-good-soft: #E6F4EC; --color-warn: #8A5300; --color-warn-soft: #FDF1DA; --color-bad: #B3261E; --color-bad-soft: #FCEBE9;
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+}
+@layer base {
+  html { -webkit-text-size-adjust: 100%; }
+  body { @apply bg-page text-ink font-sans antialiased; }
+  h1 { @apply font-display text-[2.25rem] leading-[1.04] tracking-[-0.018em] text-balance sm:text-[3rem]; }
+  h2 { @apply font-display text-[1.625rem] leading-[1.12] tracking-[-0.01em] text-balance; }
+  h3 { @apply font-semibold; }
+  p { text-wrap: pretty; }
+  b { @apply font-semibold; }
+  :focus-visible { outline: 2px solid var(--color-brand); outline-offset: 3px; border-radius: 4px; }
+  button:not(:disabled), summary, label:has(input[type="checkbox"]) { cursor: pointer; }
+  th { @apply text-left text-sm font-normal text-muted; }
+  dialog::backdrop { background: rgb(20 37 59 / 0.4); }
+  @media (prefers-reduced-motion: reduce) { *, ::before, ::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; } }
+}
+@layer components {
+  .input { @apply min-h-11 w-full rounded-lg border border-line-strong bg-white px-3 py-2 text-base text-ink placeholder:text-muted/90 focus-visible:border-brand disabled:bg-alt disabled:text-muted; }
+  .cell { @apply border-t border-line px-3 py-3.5 align-top text-sm first:pl-0 last:pr-0; }
+  @media (width >= 40rem) { .cell > button { margin-block: -0.5rem; } }
+  .link { @apply text-brand-ink underline decoration-brand/35 underline-offset-4 hover:decoration-brand; }
+  .sheet { transition: opacity 180ms var(--ease-out), transform 180ms var(--ease-out); }
+  @starting-style { .sheet[open] { opacity: 0; transform: translateY(10px); } }
+
+  /* On a phone each table row becomes a short block: the name on top, then "label  value" lines. */
+  @media (width < 40rem) {
+    .stack, .stack tbody { display: block; }
+    .stack { position: relative; } .stack thead { @apply sr-only; display: block; }
+    .stack tr { display: block; @apply border-t border-line py-4; }
+    .stack td { display: block; position: relative; border: 0; padding: 0.1875rem 0 0.1875rem 7.5rem; text-align: left !important; white-space: normal !important; min-height: 1.75rem; }
+    .stack td::before { content: attr(data-label); position: absolute; left: 0; width: 7rem; @apply text-muted; }
+    .stack td:first-child { padding-left: 0; font-size: 1rem; }
+    .stack td:first-child::before, .stack td[data-label=""]::before { display: none; }
+    .stack td[data-label=""] { padding: 0.5rem 0 0; }
+    .stack td:not([data-long]):not([data-label=""]) > button { margin-block: -0.6rem; } .stack td:not([data-long]):not([data-label=""]) > button:only-child { margin-left: -0.75rem; }
+    .stack td:empty { display: none; }
+    .stack td[data-long], .stack td:has([role="group"]) { padding-left: 0; }
+    .stack td[data-long]::before, .stack td:has([role="group"])::before { position: static; display: block; width: auto; padding-bottom: 0.25rem; }
+  }
+}

@@ -1,0 +1,117 @@
+import { IconBell, IconCalendarCheck, IconCertificate, IconChecklist, IconFileText, IconHome, type Icon } from "@tabler/icons-react";
+import { Component, lazy, Suspense, useEffect, useMemo, useState } from "react";
+import { Link, Route, Routes, useLocation } from "react-router";
+import { fmt } from "@shared/time.ts";
+import { api, client, useApi, useSend } from "./lib/api.ts";
+import type { Me } from "./lib/types.ts";
+import { cx, Dialog, Field, Load, MeContext, Notice, Page, PlaceContext, Select, useMe } from "./lib/ui.tsx";
+import { CheckIn } from "./pages/checkin.tsx";
+import { Home } from "./pages/home.tsx";
+import { Login } from "./pages/login.tsx";
+
+const page = <K extends string>(load: () => Promise<Record<K, React.ComponentType>>, name: K) => lazy(async () => ({ default: (await load())[name] }));
+const attendance = () => import("./pages/attendance.tsx"), work = () => import("./pages/work.tsx"), onb = () => import("./pages/onboarding.tsx"), dev = () => import("./pages/development.tsx"), grades = () => import("./pages/grades.tsx"), admin = () => import("./pages/admin.tsx"), present = () => import("./pages/present.tsx");
+const R: [string, React.ComponentType][] = [
+  ["/attendance", page(attendance, "MyAttendancePage")], ["/lead/attendance", page(attendance, "LeadAttendance")], ["/lead/attendance/:id", page(attendance, "MeetingPage")], ["/admin/at-risk", page(attendance, "AtRisk")],
+  ["/work", page(work, "WorkList")], ["/work/:id", page(work, "WorkDetail")], ["/lead/review", page(work, "ReviewQueue")],
+  ["/onboarding/team", page(onb, "TeamOnboarding")], ["/onboarding/subteam", page(onb, "SubteamOnboarding")],
+  ["/development", page(dev, "MyDevelopment")], ["/lead/members", page(dev, "Members")], ["/lead/members/:id", page(dev, "MemberPage")], ["/exec", page(dev, "ExecPage")],
+  ["/canvas", page(grades, "CanvasPage")], ["/grades", page(grades, "MyGrades")], ["/lead/scores", page(grades, "Gradebook")], ["/lead/surveys", page(grades, "Surveys")],
+  ["/admin/roster", page(admin, "Roster")], ["/admin/semester", page(admin, "SemesterPage")], ["/admin/operations", page(admin, "Operations")], ["/admin/audit", page(admin, "AuditLog")],
+];
+const PresentSession = page(present, "PresentSession"), PresentWeek = page(present, "PresentWeek"), PresentOnboarding = page(present, "PresentOnboarding");
+
+/** One broken page shows a message. The menu and everything else keep working. */
+class Catch extends Component<{ children: React.ReactNode }, { failed: boolean }> {
+  override state = { failed: false };
+  static getDerivedStateFromError() { return { failed: true }; }
+  override render() { return this.state.failed ? <Notice tone="bad" title="This page hit a problem">Nothing you saved was lost. <button className="font-semibold underline" onClick={() => location.reload()}>Reload the page</button></Notice> : this.props.children; }
+}
+
+export function App() {
+  const q = useApi<Me>("/me"), { pathname } = useLocation();
+  const me = useMemo(() => (q.data ? { ...q.data, skew: q.data.now - Date.now() } : null), [q.data]);
+  if (pathname === "/checkin") return <MeContext value={me}>{me ? <Shell><CheckIn /></Shell> : q.error?.status === 401 ? <CheckIn /> : <Load q={q}>{() => null}</Load>}</MeContext>;
+  if (q.error?.status === 401) return <Login />;
+  if (!me) return <div className="p-6"><Load q={q}>{() => null}</Load></div>;
+  return <MeContext value={me}><Suspense fallback={<div className="p-6"><Load q={{ error: null }}>{() => null}</Load></div>}><Routes>
+    <Route path="/present/session/:id" element={<PresentSession />} /><Route path="/present/meeting/:subteam/:week" element={<PresentWeek />} /><Route path="/present/onboarding/:id" element={<PresentOnboarding />} />
+    <Route path="*" element={<Shell><Catch key={pathname}><Suspense fallback={<Load q={{ error: null }}>{() => null}</Load>}><Routes><Route path="/" element={<Home />} /><Route path="/manage" element={<Manage />} />{R.map(([p, C]) => <Route key={p} path={p} element={<C />} />)}<Route path="*" element={<Page title="Page not found" lead="That link doesn't go anywhere."><Link className="link" to="/">Go to Home</Link></Page>} /></Routes></Suspense></Catch></Shell>} />
+  </Routes></Suspense></MeContext>;
+}
+
+type Item = readonly [to: string, label: string, show: boolean];
+/** The five places a member goes. Anything that belongs together is a tab inside one of them. */
+const places = (me: Me): { label: string; icon: Icon; tabs: Item[] }[] => {
+  const u = me.user, f = me.flags, own = !!u.memberId && !u.isAdvisor;
+  return ([
+    { label: "Home", icon: IconHome, tabs: [["/", "Home", true]] },
+    { label: "Attendance", icon: IconCalendarCheck, tabs: [["/attendance", "Attendance", f.attendance && own]] },
+    { label: "Work", icon: IconFileText, tabs: [["/work", "Deliverables", f.deliverables], ["/canvas", "Canvas", f.canvas]] },
+    { label: "Onboarding", icon: IconChecklist, tabs: [["/onboarding/team", "Team project", f.onboarding], ["/onboarding/subteam", "Subteam checklist", f.onboarding && (!!u.subteamId || u.seesAll)]] },
+    { label: "Standing", icon: IconCertificate, tabs: [["/grades", "Standing", own], ["/development", "Development", f.development && own]] },
+  ] as { label: string; icon: Icon; tabs: Item[] }[]).map((p) => ({ ...p, tabs: p.tabs.filter((t) => t[2]) })).filter((p) => p.tabs.length);
+};
+/** What leads and E-Board run. Listed on one page so it never crowds the menu. */
+const manage = (me: Me) => {
+  const u = me.user, f = me.flags, lead = u.isLead || u.seesAll, exec = u.execLeadOf.length > 0;
+  return ([
+    ["Your team", [["/lead/attendance", "Meetings", "Run check-in, decide excuses, see who came", f.attendance && (lead || exec)], ["/lead/review", "Review work", "Submissions waiting for feedback", f.deliverables && lead], ["/lead/members", "Members", "One person's attendance, standing and notes", f.development && lead], ["/lead/scores", "Scores", "Weekly effort and subteam evaluations", f.gradebook && lead], ["/lead/surveys", "Surveys", "Record who finished each one", lead], ["/exec", "Exec teams", "Assign tasks and mark them complete", f.development && (exec || u.seesAll)]]],
+    ["E-Board", [["/admin/at-risk", "At risk", "People close to an absence limit", u.seesAll && f.attendance], ["/admin/roster", "Roster", "Who can sign in, and as what", u.seesAll], ["/admin/semester", "Semester settings", "Dates, rules and what's turned on", u.isStaff], ["/admin/operations", "Exports and backups", "Downloads, storage and the weekly backup", u.seesAll], ["/admin/audit", "Audit log", "Every change, and who made it", u.seesAll]]],
+  ] as [string, [string, string, string, boolean][]][]).map(([t, l]) => [t, l.filter((x) => x[3])] as const).filter(([, l]) => l.length);
+};
+const at = (path: string, to: string) => (to === "/" ? path === "/" : path === to || path.startsWith(`${to}/`));
+const UP: [RegExp, string, string][] = [[/^\/work\/./, "/work", "Deliverables"], [/^\/lead\/members\/./, "/lead/members", "Members"], [/^\/lead\/attendance\/./, "/lead/attendance", "Meetings"], [/^\/checkin/, "/attendance", "Attendance"], [/^\/(lead|admin|exec)/, "/manage", "Manage"]];
+
+function Manage() {
+  const me = useMe();
+  return <Page title="Manage">{manage(me).map(([title, list]) => <section key={title}><h2 className="mb-4">{title}</h2><ul>{list.map(([to, label, about]) => <li key={to} className="border-t border-line"><Link to={to} className="group block py-4 sm:grid sm:grid-cols-[14rem_1fr] sm:items-baseline"><span className="font-medium text-brand-ink group-hover:underline">{label}</span><span className="block text-sm text-muted">{about}</span></Link></li>)}</ul></section>)}</Page>;
+}
+
+function Shell({ children }: { children: React.ReactNode }) {
+  const me = useMe(), u = me.user, [account, setAccount] = useState(false), [demo, setDemo] = useState(false), { pathname } = useLocation();
+  const all = places(me), runs = manage(me).length > 0, up = UP.find(([re]) => re.test(pathname)), managing = pathname === "/manage" || up?.[1] === "/manage" || pathname.startsWith("/lead/"), here = managing ? undefined : all.find((p) => p.tabs.some((t) => at(pathname, t[0])) || (p.label === "Attendance" && pathname === "/checkin"));
+  const leave = useSend(() => api("/demo", { body: { memberId: null } }), "You're back in the live portal.");
+  useEffect(() => { scrollTo(0, 0); }, [pathname]);
+  const top = (on: boolean) => cx("inline-flex min-h-11 items-center border-b-2 text-sm", on ? "border-ink font-medium text-ink" : "border-transparent text-muted hover:text-ink"), wrap = "mx-auto w-full max-w-5xl px-5 sm:px-8";
+  return <div className="flex min-h-dvh flex-col">
+    <a href="#main" className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-50 focus:rounded-lg focus:bg-white focus:px-4 focus:py-2">Skip to content</a>
+    {u.demo && <div className="bg-ink text-sm text-white"><div className={cx(wrap, "flex items-center gap-4")}><p className="min-w-0 flex-1 truncate"><b>Demo</b> as {u.name}<span className="hidden sm:inline">{u.title ? `, ${u.title}` : ""}. It's {fmt(me.now, { weekday: "long", month: "long", day: "numeric" })}, and everyone here is invented.</span></p><button className="min-h-11 shrink-0 underline underline-offset-4" onClick={() => setDemo(true)}>Switch</button><button className="min-h-11 shrink-0 underline underline-offset-4" onClick={() => leave.mutate()}>Leave</button></div></div>}
+    <header className="sticky top-0 z-20 border-b border-line bg-page"><div className={cx(wrap, "flex h-16 items-center gap-6")}>
+      <Link to="/" aria-label="Member Portal home" className="shrink-0"><img src="/logo.png" alt="" className="h-10 w-auto" /></Link>
+      <nav aria-label="Main" className="hidden flex-1 gap-6 md:flex">{all.map((p) => <Link key={p.label} to={p.tabs[0]![0]} aria-current={p === here ? "page" : undefined} className={top(p === here)}>{p.label}</Link>)}</nav>
+      <div className="ml-auto flex items-center gap-1">{runs && <Link to="/manage" aria-current={managing ? "page" : undefined} className={cx(top(managing), "mr-3")}>Manage</Link>}<Bell /><button className="grid size-11 place-items-center rounded-lg" aria-label="Your account" onClick={() => setAccount(true)}><span className="grid size-8 place-items-center rounded-full bg-ink text-xs font-medium text-white" aria-hidden>{u.name.split(" ").map((x) => x[0]).slice(0, 2).join("")}</span></button></div></div></header>
+    {me.readOnly && <p className="bg-warn-soft py-2 text-sm text-warn"><span className={cx(wrap, "block")}>{me.semester.name} is archived, so nothing here can be changed.</span></p>}
+    <main id="main" className={cx(wrap, "flex-1 pb-32 pt-8 md:pb-24 sm:pt-12")}>
+      {up ? <Link to={up[1]} className="-mt-3 mb-5 inline-flex min-h-11 items-center text-sm text-muted hover:text-ink"><span aria-hidden className="mr-1.5">&larr;</span>{up[2]}</Link>
+        : null}
+      <PlaceContext value={!up && here && here.tabs.length > 1 ? { label: here.label, tabs: <nav aria-label={here.label} className="mt-4 flex gap-6">{here.tabs.map(([to, label]) => <Link key={to} to={to} aria-current={at(pathname, to) ? "page" : undefined} className={top(at(pathname, to))}>{label}</Link>)}</nav> } : null}>{children}</PlaceContext></main>
+    <nav aria-label="Main" className="fixed inset-x-0 bottom-0 z-20 border-t border-line bg-page pb-[env(safe-area-inset-bottom)] md:hidden"><ul className="flex">{all.map((p) => { const on = p === here, I = p.icon; return <li key={p.label} className="flex-1"><Link to={p.tabs[0]![0]} aria-current={on ? "page" : undefined} className={cx("flex min-h-15 flex-col items-center justify-center gap-0.5 text-[12px]", on ? "font-medium text-brand-ink" : "text-muted")}><I size={22} stroke={on ? 2 : 1.6} aria-hidden />{p.label}</Link></li>; })}</ul></nav>
+    {account && <Account onClose={() => setAccount(false)} onDemo={() => { setAccount(false); setDemo(true); }} />}{demo && <DemoPicker onClose={() => setDemo(false)} />}</div>;
+}
+
+function Account({ onClose, onDemo }: { onClose: () => void; onDemo: () => void }) {
+  const me = useMe(), u = me.user, real = me.semesters.filter((s) => !s.isDemo), swap = useSend((id: string) => api("/me/semester", { body: { id } }));
+  const row = "flex min-h-12 w-full items-center border-t border-line text-left hover:text-brand-ink";
+  return <Dialog title={u.name} onClose={onClose}><p className="-mt-3 mb-5 text-sm text-muted">{u.title ?? (u.isAdmin ? "Portal admin" : u.isAdvisor ? "Advisor" : u.isLead ? "Subteam lead" : me.subteams.find((s) => s.id === u.subteamId)?.name ?? "Member")}, {me.semester.name}</p>
+    {!u.demo && real.length > 1 && <div className="mb-5"><Field label="Semester">{(p) => <Select {...p} value={me.semester.id} onChange={(v) => swap.mutate(v)} options={real.map((s) => [s.id, `${s.name}${s.status === "active" ? "" : ` (${s.status})`}`] as const)} />}</Field></div>}
+    {u.canDemo && <button className={row} onClick={onDemo}>{u.demo ? "Switch demo person" : "Open demo mode"}</button>}
+    <a className={row} href="https://ewbcornell.org">Go to ewbcornell.org</a>
+    <button className={row} onClick={async () => { await api("/auth/logout", { method: "POST" }).catch(() => {}); client.clear(); location.href = "/"; }}>Sign out</button></Dialog>;
+}
+
+function Bell() {
+  const q = useApi<{ items: { id: string; title: string; link: string | null; at: number; readAt: number | null }[]; unread: number }>("/notifications"), [open, setOpen] = useState(false), read = useSend(() => api("/notifications/read", { body: { ids: null } })), n = q.data?.unread ?? 0;
+  return <><button className="relative grid size-11 place-items-center rounded-lg hover:bg-alt" aria-label={`Notifications, ${n} unread`} onClick={() => setOpen(true)}><IconBell size={22} stroke={1.6} aria-hidden />{n > 0 && <span className="absolute right-0.5 top-0.5 min-w-4.5 rounded-full bg-brand-ink px-1 text-center text-[12px] leading-4.5 text-white" aria-hidden>{n}</span>}</button>
+    {open && <Dialog title="Notifications" onClose={() => { setOpen(false); if (n) read.mutate(); }}>{q.data?.items.length ? <ul>{q.data.items.map((x) => <li key={x.id} className="border-t border-line py-3.5"><Link to={x.link ?? "/"} onClick={() => { setOpen(false); if (n) read.mutate(); }} className={cx("block hover:underline", !x.readAt && "font-semibold")}>{!x.readAt && <span className="sr-only">Unread: </span>}{x.title}</Link><span className="text-xs text-muted">{fmt(x.at)}</span></li>)}</ul> : <p className="text-sm text-muted">Nothing yet. Excuse decisions, feedback and deadlines will show up here.</p>}</Dialog>}</>;
+}
+
+function DemoPicker({ onClose }: { onClose: () => void }) {
+  const q = useApi<{ id: string; name: string; title: string | null; subteam: string | null; roles: string; course: string }[]>("/demo/people"), [find, setFind] = useState("");
+  const go = useSend((memberId: string) => api("/demo", { body: { memberId } }));
+  const role = (p: { roles: string; title: string | null; course: string }) => p.title ?? (p.course === "1400" ? "New member (ENGRG 1400)" : "Member");
+  return <Dialog title="Demo mode" onClose={onClose}><Notice>See the portal as anyone in an invented Fall 2026 semester. It's always partway through a Monday G-Body, and nothing you do touches real members.</Notice>
+    <input className="input my-3" aria-label="Find a person" placeholder="Find by name, role or subteam" value={find} onChange={(e) => setFind(e.target.value)} />
+    <Load q={q}>{(list) => { const rank = (p: { roles: string; title: string | null }) => (p.roles.includes("eboard") ? 0 : p.roles.includes("subteam_lead") ? 1 : p.roles.includes("advisor") ? 2 : 3);
+      return <ul className="max-h-80 divide-y divide-line overflow-y-auto">{list.filter((p) => `${p.name} ${role(p)} ${p.subteam}`.toLowerCase().includes(find.toLowerCase())).sort((a, b) => rank(a) - rank(b)).map((p) => <li key={p.id}><button className="block min-h-12 w-full py-3 text-left hover:text-brand-ink" onClick={() => go.mutate(p.id, { onSuccess: onClose })}><span className="font-medium">{p.name}</span><span className="block text-sm text-muted">{role(p)}{p.subteam ? `, ${p.subteam}` : ""}</span></button></li>)}</ul>; }}</Load></Dialog>;
+}

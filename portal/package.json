@@ -1,0 +1,51 @@
+{
+  "name": "ewb-portal",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "dev": "node scripts/dev.ts",
+    "build": "npm run typecheck && vite build",
+    "deploy": "npm run typecheck && vite build && wrangler d1 migrations apply ewb-portal --env production --remote && wrangler deploy --env production",
+    "typecheck": "tsc -p tsconfig.json && tsc -p web/tsconfig.json",
+    "test": "vitest run",
+    "check:access": "node scripts/check-access.mjs",
+    "db:generate": "drizzle-kit generate",
+    "db:migrate": "wrangler d1 migrations apply ewb-portal --local",
+    "db:reset": "rm -rf .wrangler/state/v3/d1 && npm run db:migrate && npm run seed",
+    "seed": "node scripts/seed.ts --local",
+    "admin": "node scripts/admin.ts",
+    "drive:setup": "node scripts/drive-setup.ts"
+  },
+  "dependencies": {
+    "@tabler/icons-react": "^3.60.0",
+    "@tanstack/react-query": "^5.108.9",
+    "client-zip": "^2.6.0",
+    "drizzle-orm": "^0.45.4",
+    "hono": "^5.0.3",
+    "jose": "^6.3.1",
+    "pdfjs-dist": "^6.5.438",
+    "qrcode-generator": "^2.0.4",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "react-router": "^8.5.5",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@cloudflare/vitest-plugin": "^1.13.0",
+    "@tailwindcss/vite": "^4.3.5",
+    "@types/node": "^26.6.12",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.1",
+    "drizzle-kit": "^0.31.11",
+    "tailwindcss": "^4.3.5",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.4",
+    "vitest": "^5.1.2",
+    "wrangler": "^4.176.0"
+  }
+}

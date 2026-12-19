@@ -1,0 +1,24 @@
+import type { AttendanceStatus, Course, Flag, MeetingKind, Role } from "@shared/enums.ts";
+import type { Counts, GradeResult, LimitState } from "@shared/rules.ts";
+import type { Settings } from "@shared/settings.ts";
+export interface Team { id: string; name: string; slug: string; active?: boolean; sort?: number }
+export interface Me {
+  user: { name: string; netid: string; memberId: string | null; subteamId: string | null; execTeamId: string | null; title: string | null; isAdmin: boolean; isStaff: boolean; isAdvisor: boolean; seesAll: boolean; isLead: boolean; leadOf: string[]; execLeadOf: string[]; demo: boolean; canDemo: boolean; realName: string };
+  semester: { id: string; name: string; startsOn: string; endsOn: string; status: string; isDemo: boolean; settings: Settings };
+  readOnly: boolean; flags: Record<Flag, boolean>; flagLabels: Record<Flag, string>; semesters: { id: string; name: string; startsOn: string; endsOn: string; status: string; isDemo: boolean }[]; subteams: Team[]; execTeams: Team[]; now: number; skew: number;
+}
+export interface Limit { kind: MeetingKind; used: number; limit: number; left: number; state: LimitState; counts: Counts }
+export interface Meeting { id: string; kind: MeetingKind; subteamId: string | null; execTeamId: string | null; title: string; startsAt: number; endsAt: number; location: string | null; slidesUrl: string | null; breakoutTopic: string | null; cancelled: boolean; geoLat: number | null; geoLng: number | null; geoRadiusM: number | null; sessionId: string | null; finalizedAt: number | null; canRun: boolean; attended?: number; recorded?: number }
+export interface Excuse { id: string; meetingId: string; meeting: string; kind: MeetingKind; startsAt: number; memberId: string; name: string; subteam: string | null; category: keyof typeof import("@shared/enums.ts").EXCUSE_LABEL; details: string; submittedAt: number; lateNotice: boolean; status: "pending" | "approved" | "denied" | "withdrawn"; decisionNote: string | null; canDecide?: boolean }
+export interface History { meetingId: string; title: string; kind: MeetingKind; startsAt: number; endsAt: number; cancelled: boolean; slidesUrl: string | null; breakoutTopic: string | null; status: AttendanceStatus; note: string | null; excuse: string | null; makeup: "pending" | "restored" | "not_restored" | null; makeupAt: number | null; makeupOpen: boolean; makeupDue: number }
+export interface MyAttendance { limits: Limit[]; history: History[]; excuses: Excuse[] }
+export interface Attachment { id: string; kind: "file" | "drive" | "linear" | "github" | "link"; fileId: string | null; url: string | null; driveFileId: string | null; label: string | null; filename: string | null; mime: string | null; size: number | null }
+export interface Deliverable { id: string; subteamId: string | null; title: string; description: string; kind: string; weekOf: string; dueAt: number; points: number; isMajor: boolean; uploadRequired: boolean; published: boolean; subteam: string | null; mine: { status: string | null; submittedAt: number | null; daysLate: number | null; lateOverride: number | null; score: number | null } | null; isMine: boolean; canManage: boolean; toReview?: number }
+export interface Submission { id: string; notes: string; status: "draft" | "submitted" | "reviewed"; submittedAt: number | null; daysLate: number; lateOverride: number | null; overrideNote: string | null; score: number | null; feedback: string | null; reviewedBy: string | null; attachments: Attachment[] }
+export interface DeliverableDetail { deliverable: Deliverable; canManage: boolean; expected: boolean; mine: Submission | null; review: { memberId: string; name: string; canReview: boolean; submission: Submission | null }[]; shared: { name: string; notes: string; attachments: Attachment[] }[] }
+export interface GradeRow { member: { id: string; name: string; netid: string; subteam: string | null; subteamId: string | null; course: Course; isLead: boolean }; grade: GradeResult; weekly: { weekOf: string; score: number }[]; evaluation: number | null; canScore?: boolean }
+export interface RosterMember { id: string; netid: string; name: string; loginEmail: string; subteamId: string | null; execTeamId: string | null; course: Course; credits: number | null; title: string | null; isNew: boolean; joinedOn: string; active: boolean; roles: { role: Role; scopeId: string }[] }
+export interface Project { id: string; title: string; brief: string; published: boolean }
+export interface Phase { id: string; title: string; brief: string; dueAt: number; attachments: Attachment[] }
+export interface Group { id: string; name: string; presentationAt: number | null; canOpen: boolean; members: { memberId: string; name: string; subteam: string | null }[] }
+export interface PresentItem { id: string; title: string; name: string; notes: string; attachments: Attachment[] }

@@ -1,0 +1,164 @@
+import { beforeAll, describe, expect, it } from "vitest";
+import { HOUR } from "../shared/time.ts";
+import * as t from "../worker/db/schema.ts";
+import { app } from "../worker/index.ts";
+import { build, call, db, env, login, meetingRow, now, past, raw, ORIGIN } from "./world.ts";
+
+const WHO = ["ann", "bob", "cat", "lead1", "lead1b", "lead2", "exec1", "board", "advisor", "root"] as const;
+const att = { attachments: [], notes: "x", submit: true };
+
+beforeAll(async () => {
+  await build();
+  await db.insert(t.meetings).values([
+    meetingRow("g1", past(7)), meetingRow("g2", past(5)), meetingRow("m1", { kind: "subteam", subteamId: "s1", ...past(6) }), meetingRow("m2", { kind: "subteam", subteamId: "s2", ...past(6) }),
+    meetingRow("xm", { kind: "exec", execTeamId: "x1", ...past(6) }), meetingRow("future1", { kind: "subteam", subteamId: "s1", startsAt: now + 48 * HOUR, endsAt: now + 49 * HOUR }), meetingRow("live1", { kind: "subteam", subteamId: "s1" }),
+  ]);
+  await db.insert(t.attendanceSessions).values({ id: "ses1", meetingId: "live1", openedBy: "x", openedAt: now, closesAt: now + HOUR });
+  await db.insert(t.attendanceRecords).values([["g1", "ann"], ["g1", "bob"], ["m1", "ann"], ["g1", "lead1"], ["m1", "lead1"], ["g2", "board"]].map(([m, w], i) => ({ id: `r${i}`, meetingId: m!, memberId: w!, status: "absent" as const, source: "system" as const, at: now })));
+  await db.insert(t.excuses).values([["e_ann_sub", "m1", "ann"], ["e_ann_g", "g1", "ann"], ["e_lead_sub", "m1", "lead1"], ["e_board", "g2", "board"], ["e_exec", "xm", "ann"], ["e_execown", "xm", "exec1"]].map(([id, m, w]) => ({ id: id!, meetingId: m!, memberId: w!, category: "illness", details: "private reason", submittedAt: now, lateNotice: false })));
+  await db.insert(t.makeupForms).values([["mk", "g1", "bob"], ["mk_board", "g2", "board"]].map(([id, m, w]) => ({ id: id!, meetingId: m!, memberId: w!, reason: "r", breakoutResponse: "b", dueAt: now, submittedAt: now })));
+  await db.insert(t.deliverables).values([{ id: "d1", semesterId: "sem", subteamId: "s1", title: "D1", kind: "weekly", weekOf: "2026-01-05", dueAt: now + HOUR, points: 5 }]);
+  await db.insert(t.files).values({ id: "f_ann", semesterId: "sem", ownerMemberId: "ann", ownerPersonId: "p_ann", provider: "r2", storageKey: "k1", filename: "a.pdf", mime: "application/pdf", size: 3, status: "ready", createdAt: now });
+  await env.BUCKET!.put("k1", "abc");
+  await db.insert(t.submissions).values([{ id: "sb_ann", deliverableId: "d1", memberId: "ann", notes: "my work", status: "submitted", submittedAt: now, score: 4, feedback: "secret feedback" }, { id: "sb_lead", deliverableId: "d1", memberId: "lead1", notes: "lead work", status: "submitted", submittedAt: now }, { id: "sb_bob", deliverableId: "d1", memberId: "bob", notes: "unfinished", status: "draft" }]);
+  await db.insert(t.attachments).values({ id: "a1", entityType: "submission", entityId: "sb_ann", kind: "file", fileId: "f_ann" });
+  await db.insert(t.onboardingProjects).values([{ id: "pj", semesterId: "sem", title: "Dam", published: true }, { id: "pj_draft", semesterId: "sem", title: "Secret", published: false }]);
+  await db.insert(t.onboardingGroups).values({ id: "gr", projectId: "pj", name: "Group 1" });
+  await db.insert(t.onboardingGroupMembers).values({ projectId: "pj", memberId: "ann", groupId: "gr" });
+  await db.insert(t.groupUpdates).values({ id: "gu", groupId: "gr", weekOf: "2026-01-05", dueAt: now, updatedAt: now });
+  await db.insert(t.checklistItems).values([{ id: "ci", subteamId: "s1", title: "Sign", kind: "signoff" }, { id: "ci2", subteamId: "s1", title: "Do", kind: "done" }]);
+  await db.insert(t.reflections).values({ id: "rf", semesterId: "sem", kind: "goals", title: "Goals", prompts: ["Why?"], dueAt: now });
+  await db.insert(t.reflectionResponses).values({ id: "rr", reflectionId: "rf", memberId: "ann", answers: ["private goal"], submittedAt: now });
+  await db.insert(t.checkinNotes).values([{ id: "n_private", memberId: "ann", authorPersonId: "p_lead1", authorName: "lead1", body: "private note", metOn: "2026-01-01" }, { id: "n_shared", memberId: "ann", authorPersonId: "p_lead1", authorName: "lead1", body: "shared note", metOn: "2026-01-02", sharedAt: now }]);
+  await db.insert(t.execTasks).values([{ id: "tk", execTeamId: "x1", memberId: "ann", title: "T" }, { id: "tk_own", execTeamId: "x1", memberId: "exec1", title: "T" }]);
+  await db.insert(t.surveys).values({ id: "sv", semesterId: "sem", title: "S", dueAt: now });
+  await db.insert(t.canvasAssignments).values({ id: "ca", semesterId: "sem", name: "Attendance", points: 36 });
+});
+
+/** Who should succeed. Everyone else must get 403 or 404. "all" means every signed-in role, for data that is filtered per person and checked separately below. */
+type Case = [method: string, path: string, body: unknown, allowed: readonly (typeof WHO)[number][] | "all", route?: string];
+const staff = ["board", "root"] as const, see = [...staff, "advisor"] as const, leads1 = ["lead1", "lead1b", ...staff] as const, anyLead = ["lead1", "lead1b", "lead2", ...see] as const, notAdmin = WHO.filter((w) => w !== "root"), mem = WHO.filter((w) => w !== "root");
+const week = "2026-01-05";
+const dl = { subteamId: "s1", title: "New", description: "", kind: "weekly", weekOf: week, dueAt: now, points: 5, isMajor: false, uploadRequired: false, published: false };
+const CASES: Case[] = [
+  // Reading one member's record
+  ["GET", "/attendance/member/ann", undefined, ["ann", "lead1", "lead1b", ...see], "/attendance/member/:id"],
+  ["GET", "/attendance/member/cat", undefined, ["cat", "lead2", ...see], "/attendance/member/:id"],
+  ["GET", "/grades/ann", undefined, ["ann", "lead1", "lead1b", ...see], "/grades/:id"],
+  ["GET", "/development/ann", undefined, ["ann", "lead1", "lead1b", ...see], "/development/:id"],
+  ["GET", "/files/f_ann", undefined, ["ann", "bob", "lead1", "lead1b", ...see], "/files/:id"],
+  // Attendance
+  ["GET", "/attendance/grid?kind=subteam&teamId=s1", undefined, ["lead1", "lead1b", ...see], "/attendance/grid"],
+  ["GET", "/attendance/grid?kind=gbody&teamId=s1", undefined, ["lead1", "lead1b", ...see], "/attendance/grid"],
+  ["GET", "/attendance/grid?kind=gbody", undefined, see, "/attendance/grid"],
+  ["GET", "/attendance/grid?kind=exec&teamId=x1", undefined, ["exec1", ...see], "/attendance/grid"],
+  ["GET", "/attendance/at-risk", undefined, anyLead], ["GET", "/attendance/turnout", undefined, see],
+  ["GET", "/meetings/m1/roster", undefined, ["lead1", "lead1b", ...see], "/meetings/:id/roster"],
+  ["GET", "/meetings/g1/roster", undefined, see, "/meetings/:id/roster"],
+  ["PUT", "/meetings/m1/attendance/bob", { status: "present", note: "was here" }, leads1, "/meetings/:id/attendance/:memberId"],
+  ["PUT", "/meetings/g1/attendance/bob", { status: "present", note: "was here" }, staff, "/meetings/:id/attendance/:memberId"],
+  ["PUT", "/meetings/m1/attendance/lead1", { status: "present", note: "me" }, ["lead1b", ...staff], "/meetings/:id/attendance/:memberId"],
+  ["PUT", "/meetings/g1/attendance/board", { status: "present", note: "me" }, ["root"], "/meetings/:id/attendance/:memberId"],
+  ["POST", "/meetings/live1/session", {}, leads1, "/meetings/:id/session"], ["GET", "/sessions/ses1/live", undefined, leads1, "/sessions/:id/live"],
+  ["PATCH", "/meetings/m1", { title: "x" }, leads1, "/meetings/:id"], ["POST", "/meetings/m1/cancel", { cancelled: false }, leads1, "/meetings/:id/cancel"],
+  ["POST", "/meetings", { kind: "subteam", subteamId: "s1", title: "x", startsAt: now, endsAt: now + HOUR }, leads1], ["POST", "/meetings", { kind: "gbody", title: "x", startsAt: now, endsAt: now + HOUR }, staff],
+  ["POST", "/meetings", { kind: "exec", execTeamId: "x1", title: "x", startsAt: now, endsAt: now + HOUR }, ["exec1", ...staff]],
+  ["GET", "/meetings", undefined, "all"], ["GET", "/attendance/me", undefined, "all"],
+  // Excuses: the right approver, never your own
+  ["GET", "/excuses", undefined, ["lead1", "lead1b", "lead2", "exec1", ...see]],
+  ["POST", "/excuses/e_ann_sub/decision", { approve: true }, leads1, "/excuses/:id/decision"], ["POST", "/excuses/e_ann_g/decision", { approve: true }, staff, "/excuses/:id/decision"],
+  ["POST", "/excuses/e_lead_sub/decision", { approve: true }, ["lead1b", ...staff], "/excuses/:id/decision"], ["POST", "/excuses/e_board/decision", { approve: true }, ["root"], "/excuses/:id/decision"],
+  ["POST", "/excuses/e_exec/decision", { approve: true }, ["exec1", ...staff], "/excuses/:id/decision"], ["POST", "/excuses/e_execown/decision", { approve: true }, staff, "/excuses/:id/decision"],
+  ["GET", "/makeups", undefined, see], ["POST", "/makeups/mk/decision", { restore: false }, staff, "/makeups/:id/decision"], ["POST", "/makeups/mk_board/decision", { restore: true }, ["root"], "/makeups/:id/decision"],
+  // Deliverables
+  ["GET", "/deliverables", undefined, "all"], ["GET", "/deliverables/d1", undefined, ["ann", "bob", "lead1", "lead1b", ...see], "/deliverables/:id"], ["GET", "/review", undefined, anyLead],
+  ["POST", "/deliverables", dl, leads1], ["POST", "/deliverables", { ...dl, subteamId: null }, staff], ["PUT", "/deliverables/d1", { ...dl, title: "D1", published: true }, leads1, "/deliverables/:id"],
+  ["POST", "/submissions/sb_ann/review", { score: 4, feedback: "ok", reopen: true }, leads1, "/submissions/:id/review"], ["POST", "/submissions/sb_lead/review", { score: 5, feedback: "ok", reopen: true }, ["lead1b", ...staff], "/submissions/:id/review"],
+  ["GET", `/present/s1/${week}`, undefined, ["lead1", "lead1b", ...see], "/present/:subteamId/:week"], ["PUT", "/present/s1/order", { ids: ["sb_ann"] }, leads1, "/present/:subteamId/order"], ["GET", `/exports/week-manifest?week=${week}`, undefined, see, "/exports/week-manifest"],
+  // Onboarding and development
+  ["GET", "/onboarding/projects", undefined, "all"], ["GET", "/onboarding/projects/pj", undefined, "all", "/onboarding/projects/:id"], ["GET", "/onboarding/projects/pj_draft", undefined, see, "/onboarding/projects/:id"],
+  ["PUT", "/onboarding/projects/pj", { title: "Dam", brief: "", published: true, phases: [] }, staff, "/onboarding/projects/:id"], ["GET", "/onboarding/candidates", undefined, staff], ["POST", "/onboarding/balance", { count: 2, newOnly: false }, staff],
+  ["PUT", "/onboarding/projects/pj_draft/groups", { groups: [] }, staff, "/onboarding/projects/:id/groups"], ["GET", "/onboarding/projects/pj/present", undefined, anyLead, "/onboarding/projects/:id/present"],
+  ["GET", "/onboarding/groups/gr/updates", undefined, ["ann", ...anyLead], "/onboarding/groups/:id/updates"], ["POST", "/onboarding/updates/gu/comments", { body: "hi" }, ["lead1", "lead1b", "lead2", ...staff], "/onboarding/updates/:id/comments"],
+  ["GET", "/checklists?subteamId=s1", undefined, ["ann", "bob", "lead1", "lead1b", ...see], "/checklists"], ["PUT", "/checklists/s2", { items: [] }, ["lead2", ...staff], "/checklists/:subteamId"], ["PUT", "/checklist-items/ci/signoff/ann", { done: true }, leads1, "/checklist-items/:id/signoff/:memberId"],
+  ["GET", "/development", undefined, "all"], ["PUT", "/reflections/rf/form", { title: "Goals", prompts: ["Why?"], dueAt: now }, staff, "/reflections/:id/form"],
+  ["POST", "/development/ann/presentations", { title: "t", kind: "workshop", givenOn: week, score: 5 }, leads1, "/development/:id/presentations"], ["POST", "/development/ann/notes", { body: "b", metOn: week, share: false }, leads1, "/development/:id/notes"], ["PUT", "/notes/n_private/share", { share: false }, ["lead1", ...staff], "/notes/:id/share"],
+  ["GET", "/exec/x1", undefined, ["exec1", ...see], "/exec/:teamId"], ["POST", "/exec/x1/tasks", { memberIds: ["ann"], title: "t", dueAt: null }, ["exec1", ...staff], "/exec/:teamId/tasks"], ["PUT", "/tasks/tk", { done: true }, ["exec1", ...staff], "/tasks/:id"], ["PUT", "/tasks/tk_own", { done: true }, staff, "/tasks/:id"],
+  // Scores
+  ["GET", "/grades", undefined, anyLead], ["GET", "/grades/me", undefined, mem], ["PUT", "/weekly-scores", { memberId: "ann", weekOf: week, score: 4 }, leads1], ["PUT", "/weekly-scores", { memberId: "lead1", weekOf: week, score: 5 }, ["lead1b", ...staff]],
+  ["PUT", "/evaluations/ann", { score: 4 }, leads1, "/evaluations/:memberId"], ["PUT", "/evaluations/board", { score: 5 }, ["lead1", "lead1b", "root"], "/evaluations/:memberId"],
+  ["GET", "/surveys", undefined, anyLead], ["POST", "/surveys", { title: "s", url: "", dueAt: now }, staff], ["PUT", "/surveys/sv", { title: "s", url: "", dueAt: now }, staff, "/surveys/:id"], ["PUT", "/surveys/sv/marks", { memberIds: ["ann"], completedAt: now - 1000 }, leads1, "/surveys/:id/marks"],
+  ["GET", "/exports/gradebook", undefined, see],
+  ["GET", "/canvas", undefined, "all"], ["POST", "/canvas/assignments", { name: "n", dueAt: null, points: 1, url: "" }, staff], ["PUT", "/canvas/assignments/ca", { name: "Attendance", dueAt: null, points: 36, url: "" }, staff, "/canvas/assignments/:id"],
+  ["POST", "/canvas/imports", { hasSisUserId: false, columns: [{ header: "Attendance (1)", name: "Attendance", points: 36 }], rows: [] }, staff], ["GET", "/exports/canvas-attendance", undefined, see],
+  // Administration
+  ["GET", "/roster", undefined, see], ["POST", "/roster/import", { apply: false, rows: [{ netid: "zz1", name: "Z" }] }, staff], ["PATCH", "/members/ann", { credits: 2 }, staff, "/members/:id"], ["PUT", "/flags/canvas", { enabled: true }, staff, "/flags/:key"],
+  ["PATCH", "/semesters/sem", { name: "Test Term" }, staff, "/semesters/:id"], ["POST", "/semesters", { name: "n", startsOn: "2030-01-01", endsOn: "2030-05-01" }, staff], ["POST", "/subteams", { name: "Another" }, ["board"]], ["PUT", "/subteams/s2", { name: "Business" }, staff, "/subteams/:id"],
+  ["GET", "/audit", undefined, see], ["GET", "/operations", undefined, see], ["GET", "/admins", undefined, staff], ["PUT", "/admins/stranger", { grant: false }, ["root"], "/admins/:netid"], ["GET", "/demo/people", undefined, "all"],
+  ["GET", "/me", undefined, "all"], ["GET", "/dashboard", undefined, "all"], ["GET", "/notifications", undefined, "all"],
+];
+/** Acts only on the caller's own data, or is covered by its own test. */
+const ELSEWHERE = new Set(["GET /auth/config", "POST /auth/google", "POST /auth/dev", "POST /auth/logout", "POST /me/semester", "POST /demo", "POST /checkin/claim", "POST /checkin/confirm", "POST /ops/backup-report", "POST /uploads", "PUT /uploads/:id/parts/:n",
+  "PUT /deliverables/:id/submission", "POST /excuses", "POST /excuses/:id/withdraw", "PUT /meetings/:id/makeup", "PUT /onboarding/groups/:id/updates/:week", "PUT /checklist-items/:id", "PUT /reflections/:id/response", "PUT /canvas/assignments/:id/self-report", "POST /notifications/read", "POST /semesters/:id/activate"]);
+
+describe("permission matrix", () => {
+  for (const [method, path, data, allowed] of CASES) it(`${method} ${path} ${allowed === "all" ? "" : `(${allowed.join(", ")})`}`, async () => {
+    for (const who of WHO) {
+      if (path === "/subteams" && who === "root") continue; // the second identical name is a conflict, not a permission
+      const r = await call(who, method, path, data), ok = allowed === "all" || (allowed as readonly string[]).includes(who);
+      if (ok) expect([200, 206, 400, 409], `${who} should be allowed: ${JSON.stringify(r.body).slice(0, 200)}`).toContain(r.status);
+      else expect([403, 404], `${who} must be refused but got ${r.status}`).toContain(r.status);
+      if (ok && r.status === 400) expect(path, JSON.stringify(r.body)).toBe("/exports/canvas-attendance");
+    }
+  });
+  it("covers every route", () => {
+    const tested = new Set(CASES.map(([m, p, , , route]) => `${m} ${route ?? p.split("?")[0]}`));
+    const missing = app.routes.filter((r) => r.method !== "ALL").map((r) => `${r.method} ${r.path.replace(/^\/api/, "")}`).filter((r) => !tested.has(r) && !ELSEWHERE.has(r));
+    expect([...new Set(missing)]).toEqual([]);
+  });
+  it("needs a session for everything", async () => { for (const [m, p] of CASES) expect((await raw(m, p, { headers: { origin: ORIGIN, "x-ewb": "1" } })).status, p).toBe(401); });
+  void notAdmin;
+});
+
+describe("what people see inside allowed pages", () => {
+  it("shows subteam-mates the work, never the score, feedback, lateness or drafts", async () => {
+    const r = await call("bob", "GET", "/deliverables/d1"), text = JSON.stringify(r.body);
+    expect(text).toContain("my work"); expect(text).not.toContain("secret feedback"); expect(r.body.review).toEqual([]);
+    expect(r.body.shared.every((s: object) => Object.keys(s).sort().join() === "attachments,name,notes")).toBe(true);
+    expect(JSON.stringify((await call("ann", "GET", "/deliverables/d1")).body)).not.toContain("unfinished");
+  });
+  it("keeps private notes from the member but shows shared ones", async () => {
+    const own = JSON.stringify((await call("ann", "GET", "/development/me")).body);
+    expect(own).toContain("shared note"); expect(own).not.toContain("private note");
+    expect(JSON.stringify((await call("lead1", "GET", "/development/ann")).body)).toContain("private note");
+  });
+  it("gives excuse reasons only to the people who decide them", async () => {
+    const ids = async (w: string) => (await call(w, "GET", "/excuses?all=1")).body.map((e: { id: string }) => e.id).sort();
+    expect(await ids("lead2")).toEqual([]); expect(await ids("lead1b")).toEqual(["e_ann_sub", "e_lead_sub"]); expect(await ids("exec1")).toEqual(["e_exec"]);
+    expect(JSON.stringify((await call("lead1", "GET", "/attendance/member/ann")).body)).not.toContain("private reason");
+  });
+  it("limits lists to the caller's scope", async () => {
+    const names = async (w: string, p: string, f: (b: any) => any[]) => f((await call(w, "GET", p)).body).map((x) => x.id ?? x.member?.id).sort();
+    expect(await names("lead2", "/grades", (b) => b.rows)).toEqual(["board2", "cat", "exec1", "lead2"]);
+    expect(await names("ann", "/development", (b) => b)).toEqual([]);
+    expect((await call("ann", "GET", "/canvas")).body.members).toEqual([]);
+    expect((await call("lead2", "GET", "/canvas")).body.members.map((m: { id: string }) => m.id).sort()).toEqual(["board2", "cat", "exec1", "lead2"]);
+    const own = (await call("ann", "GET", "/dashboard")).body; expect(own.lead).toBeNull();
+  });
+  it("keeps team-wide deliverables and the review queue inside each subteam", async () => {
+    await db.insert(t.deliverables).values({ id: "d_all", semesterId: "sem", subteamId: null, title: "Everyone", kind: "other", weekOf: "2026-01-05", dueAt: now + HOUR, points: 5 });
+    await db.insert(t.submissions).values([{ id: "sa", deliverableId: "d_all", memberId: "ann", notes: "s1 work", status: "submitted", submittedAt: now }, { id: "sc", deliverableId: "d_all", memberId: "cat", notes: "s2 work", status: "submitted", submittedAt: now }]);
+    const see = async (w: string) => { const s = JSON.stringify((await call(w, "GET", "/deliverables/d_all")).body); return [s.includes("s1 work"), s.includes("s2 work")]; };
+    expect(await see("bob")).toEqual([true, false]); expect(await see("exec1")).toEqual([false, true]); expect(await see("lead2")).toEqual([false, true]); expect(await see("board")).toEqual([true, true]);
+    const queue = async (w: string) => (await call(w, "GET", "/review")).body.map((x: { id: string }) => x.id); expect(await queue("lead2")).toEqual(["sc"]); expect(await queue("lead1")).not.toContain("sc"); expect(await queue("lead1")).not.toContain("sb_lead");
+    expect((await call("lead2", "GET", "/attendance/at-risk")).body.every((m: { subteam: string }) => m.subteam === "Business")).toBe(true);
+    expect((await call("lead2", "GET", "/surveys")).body.members.map((m: { id: string }) => m.id)).not.toContain("ann");
+  });
+  it("won't attach someone else's file", async () => { expect((await call("bob", "PUT", "/deliverables/d1/submission", { ...att, attachments: [{ fileId: "f_ann" }] })).status).toBe(403); });
+  it("won't let a lead change roles or an E-Board member change their own", async () => {
+    expect((await call("lead1", "PATCH", "/members/lead1", { roles: [{ role: "eboard" }] })).status).toBe(403);
+    expect((await call("board", "PATCH", "/members/board", { roles: [{ role: "member" }] })).status).toBe(403);
+    expect((await call("board", "PUT", "/admins/board", { grant: true })).status).toBe(403);
+  });
+  it("uses the login to pick the person, so a session can't be swapped", async () => { expect((await call("ann", "GET", "/me")).body.user.memberId).toBe("ann"); expect(await login("ann")).not.toBe(await login("bob")); });
+});

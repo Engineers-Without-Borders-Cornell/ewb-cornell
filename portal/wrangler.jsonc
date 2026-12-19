@@ -1,0 +1,39 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  // Top level = local development. `--env production` = the live site.
+  "name": "ewb-portal-dev",
+  "main": "worker/index.ts",
+  "compatibility_date": "2026-12-01",
+  "assets": { "directory": "./dist", "not_found_handling": "single-page-application", "run_worker_first": ["/api/*"] },
+  "triggers": { "crons": ["*/5 * * * *"] },
+  "d1_databases": [
+    { "binding": "DB", "database_name": "ewb-portal", "database_id": "00000000-0000-0000-0000-000000000000", "migrations_dir": "migrations" }
+  ],
+  // Local-only file store. Production uses the club's Google Drive, so no R2 subscription is needed.
+  "r2_buckets": [{ "binding": "BUCKET", "bucket_name": "ewb-portal-dev" }],
+  "vars": {
+    "DEV_LOGIN": "1",
+    "STORAGE": "r2",
+    "STORAGE_CAP_GB": "12",
+    "GOOGLE_CLIENT_ID": "dev-client-id",
+    "SESSION_KEY": "local-development-only-session-key",
+    "QR_KEY": "local-development-only-qr-key",
+    "OPS_KEY": "local-development-only-ops-key"
+  },
+  "env": {
+    "production": {
+      "name": "ewb-portal",
+      "observability": { "enabled": true },
+      "triggers": { "crons": ["*/5 * * * *"] },
+      "d1_databases": [
+        // Replace database_id with the value printed by `wrangler d1 create ewb-portal`.
+        { "binding": "DB", "database_name": "ewb-portal", "database_id": "REPLACE_WITH_DATABASE_ID", "migrations_dir": "migrations" }
+      ],
+      "vars": { "STORAGE": "drive", "STORAGE_CAP_GB": "12" }
+      // Secrets, set with `wrangler secret put NAME --env production`:
+      // GOOGLE_CLIENT_ID, SESSION_KEY, QR_KEY, OPS_KEY,
+      // DRIVE_CLIENT_ID, DRIVE_CLIENT_SECRET, DRIVE_REFRESH_TOKEN, DRIVE_FOLDER_ID,
+      // optional: SLACK_WEBHOOK_URL, EMAIL_API_KEY, EMAIL_FROM
+    }
+  }
+}

@@ -1069,6 +1069,9 @@ html.scroll-locked .rail { right: calc(24px + var(--sbw, 0px)); }
 ============================================================= */
 .nav-links a, .nav-cta { white-space: nowrap; }
 
+/* "Member Login" shortens to "Login" where the bar is tight. */
+@media (min-width: 769px) and (max-width: 1080px) { .nav-login span { display: none; } }
+
 @media (min-width: 769px) and (max-width: 950px) {
   .nav-links { gap: 0; }
   .nav-links a { padding-left: 7px; padding-right: 7px; }

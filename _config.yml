@@ -1,0 +1,6 @@
+# GitHub Pages serves everything in this repository except what is listed here.
+# portal/ is the member portal's source code. It runs on its own server, not on this site.
+exclude:
+  - portal
+  - Claude outputs
+  - node_modules
