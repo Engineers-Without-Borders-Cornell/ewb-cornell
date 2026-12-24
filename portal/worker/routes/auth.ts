@@ -7,6 +7,7 @@ import { demoPeople, listSemesters, listTeams } from "../access/admin.ts";
 import { claimScan } from "../access/attendance.ts";
 import { devPeople, endSession, rateLimit, setSessionView, startSession, verifyGoogle } from "../access/auth.ts";
 import { canOnboard, execAssign, isBoard, isLead, isStaff, oversees, readOf, runsOnboarding, seesAll } from "../access/context.ts";
+import { setupOf } from "../access/profile.ts";
 import { type App, body, type C, forbidden, notFound, zId } from "../lib/http.ts";
 
 export const SESSION = "ewb_session", PASS = "ewb_pass", DEVICE = "ewb_device";
@@ -54,11 +55,11 @@ function greeting(env: C["env"], netid: string): string | null {
 export const sessionRoutes = new Hono<App>()
   .get("/me", async (c) => {
     const x = c.var.ctx, u = x.user;
-    const [semesters, teams] = await Promise.all([listSemesters(x), listTeams(x)]);
+    const [semesters, teams, setup] = await Promise.all([listSemesters(x), listTeams(x), setupOf(x)]);
     return c.json({
       user: { name: u.name, netid: u.netid, memberId: u.memberId, subteamId: u.subteamId, subteamIds: u.subteamIds, execTeamId: u.execTeamId, title: u.title, isAdmin: u.isAdmin, isStaff: isStaff(u), isBoard: isBoard(u), oversees: oversees(u), isNew: u.isNew, canOnboard: canOnboard(u), runsOnboarding: runsOnboarding(u), execAssign: isBoard(u) ? teams.execTeams.map((x) => x.id) : execAssign(u), readOf: readOf(u), isAdvisor: u.isAdvisor, seesAll: seesAll(u), isLead: isLead(u), leadOf: u.leadOf, execLeadOf: u.execLeadOf, demo: u.demo, canDemo: u.canDemo, realName: u.realName, greeting: greeting(c.env, u.realNetid) },
       semester: { id: x.semester.id, name: x.semester.name, startsOn: x.semester.startsOn, endsOn: x.semester.endsOn, status: x.semester.status, isDemo: x.semester.isDemo, settings: x.semester.settings },
-      readOnly: x.readOnly, flags: x.flags, flagLabels: FLAGS, semesters, ...teams, now: x.now,
+      readOnly: x.readOnly, flags: x.flags, flagLabels: FLAGS, setup, semesters, ...teams, now: x.now,
     });
   })
   .post("/auth/logout", async (c) => { await endSession(c.var.ctx); deleteCookie(c, SESSION, { path: "/" }); return c.json({ ok: true }); })

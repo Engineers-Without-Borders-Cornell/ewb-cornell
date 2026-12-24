@@ -15,6 +15,7 @@ import { attendanceRoutes } from "./routes/attendance.ts";
 import { cookieOpts, publicRoutes, SESSION, sessionRoutes } from "./routes/auth.ts";
 import { developmentRoutes, onboardingRoutes } from "./routes/development.ts";
 import { canvasRoutes, gradeRoutes } from "./routes/grades.ts";
+import { profileRoutes } from "./routes/profile.ts";
 import { progressRoutes } from "./routes/progress.ts";
 import { hookRoutes, ticketRoutes } from "./routes/tickets.ts";
 import { fileRoutes, workRoutes } from "./routes/work.ts";
@@ -58,7 +59,7 @@ app.use(async (c, next) => {
 
 app.route("/", publicRoutes);
 
-const ALLOWED_IN_ARCHIVE = /^\/api\/(auth|me|demo|notifications|semesters\/[^/]+\/activate)/;
+const ALLOWED_IN_ARCHIVE = /^\/api\/(auth|me|account|demo|notifications|semesters\/[^/]+\/activate)(\/|$)/;
 app.use(async (c, next) => {
   const cookie = getCookie(c, SESSION), s = await readSession(c.env, cookie, Date.now());
   if (!s) throw unauthorized("Please sign in.");
@@ -76,11 +77,12 @@ const MODULES: [Flag, string[]][] = [
   ["development", ["development", "reflections", "notes", "tasks"]],
   ["canvas", ["canvas"]],
   ["tickets", ["tickets"]],
+  ["semester_form", ["semester-form", "member-info"]],
 ];
 for (const [flag, paths] of MODULES) for (const p of paths) app.use(`/${p}/*`, async (c, next) => { requireFlag(c.var.ctx, flag); await next(); });
 /** Onboarding is closed to everyone but nEWBs, leads, E-Board, advisors and admins. */
 for (const p of MODULES.find(([f]) => f === "onboarding")![1]) app.use(`/${p}/*`, async (c, next) => { requireOnboarding(c.var.ctx); await next(); });
-for (const r of [sessionRoutes, adminRoutes, fileRoutes, attendanceRoutes, workRoutes, onboardingRoutes, developmentRoutes, gradeRoutes, canvasRoutes, progressRoutes, ticketRoutes]) app.route("/", r);
+for (const r of [sessionRoutes, adminRoutes, fileRoutes, attendanceRoutes, workRoutes, onboardingRoutes, developmentRoutes, gradeRoutes, canvasRoutes, progressRoutes, ticketRoutes, profileRoutes]) app.route("/", r);
 
 export { app };
 export default {

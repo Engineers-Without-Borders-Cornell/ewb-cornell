@@ -247,6 +247,7 @@ export async function removeMember(c: Ctx, id: string) {
       c.db.delete(t.memberRoles).where(eq(t.memberRoles.memberId, id)),
       c.db.delete(t.members).where(eq(t.members.id, id)),
       rawStmt(c.db, sql`delete from sessions where person_id in ${gone}`),
+      rawStmt(c.db, sql`delete from profiles where person_id in ${gone}`),
       rawStmt(c.db, sql`delete from people where id in ${gone}`),
       audit(c, { action: "member.remove", entityType: "member", entityId: id, before: { netid: was.netid, name: was.name, roles: was.roles.map((r) => r.role) } }),
     ]);

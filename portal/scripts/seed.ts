@@ -144,6 +144,15 @@ for (const p of active.filter((x) => !x.lead).slice(5, 14)) add("checkin_notes",
   if (i < 2) for (const p of active) if (rnd() < p.quality + 0.05) add("survey_statuses", { surveyId: sv.id, memberId: p.id, completedAt: due + (rnd() < 0.1 ? DAY : -DAY), recordedBy: boss });
 });
 
+/* Account details and beginning-of-semester forms. A few people haven't started, so the first sign-in can be tried, and a few answers differ from the roster. */
+for (const [i, p] of active.entries()) {
+  if (p.isNew && i % 6 === 0) continue;
+  add("profiles", { personId: out.members!.find((m) => m.id === p.id)!.personId, cornellId: String(5000000 + i * 137), phone: `(607) 555-01${String(i).padStart(2, "0")}`, otherContact: i % 7 ? "" : "Slack is quickest", major: ["Civil Engineering", "Mechanical Engineering", "Computer Science", "Environmental Engineering", "Biological Engineering"][i % 5], gradYear: String(2027 + (p.isNew ? 3 : i % 3)), birthday: i % 3 ? `200${5 + (i % 3)}-0${1 + (i % 9)}-1${i % 10}` : "", updatedAt: at("2026-09-02", "18:00") });
+  if (i % 5 === 3) continue;
+  const enrollment = p.isNew ? (i % 9 ? "1400" : "ineligible") : i % 11 ? "3400" : "volunteer", credits = enrollment === "3400" ? (p.lead || p.eboard ? 3 : 2) : null;
+  add("semester_forms", { memberId: p.id, submittedAt: at("2026-09-04", "20:00") + i * HOUR, updatedAt: at("2026-09-04", "20:00") + i * HOUR, answers: { enrollment, enrolled: credits ? (i % 13 ? "yes" : "soon") : "", credits, subteam: SUBTEAMS[p.sub!], role: p.lead ? "Subteam Lead" : "Member", hometown: ["Ithaca, NY", "Austin, TX", "Seattle, WA", "Nairobi, Kenya"][i % 4], involvements: "Concert Band\nIntramural soccer", experience: i % 2 ? "Example Engineering, Summer Intern" : "NA", interests: "Hiking, cooking and photography", linkedin: "NA", headshot: true, goals: "Work on a real design, and get better at presenting it.", worked: p.isNew ? "NA" : "Pairing with a returning member on drawings.", different: "More site visits and time with sponsors.", resume: i % 3 ? "yes" : "soon", safety: true, social: i % 4 ? "" : "A picnic at Taughannock Falls" } });
+}
+
 /* Project tracker */
 for (const [table, rows] of Object.entries(demoTracker(fall.subs))) out[table] = rows;
 

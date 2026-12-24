@@ -20,9 +20,12 @@ function MyState({ d, now }: { d: Deliverable; now: number }) {
 /** Subteams this person assigns work to. */
 const useRunTeams = () => { const me = useMe(), u = me.user; return me.subteams.filter((s) => s.active !== false && (u.isStaff || u.leadOf.includes(s.id))); };
 
+/** Exec teams this person gives work to, their own first. That work is saved as exec team tasks, which count toward participation instead of a subteam's grades. */
+const useExecTeams = () => { const me = useMe(), u = me.user; return me.flags.development ? me.execTeams.filter((x) => u.execAssign.includes(x.id)).sort((a, b) => Number(b.id === u.execTeamId) - Number(a.id === u.execTeamId)) : []; };
+
 export function WorkList() {
-  const me = useMe(), now = useNow(), q = useApi<Deliverable[]>("/deliverables"), runs = useRunTeams(), manage = !me.readOnly && runs.length > 0, hasOwn = !!me.user.memberId && !me.user.isAdvisor;
-  const [params] = useSearchParams(), [tab, setTab] = useState(hasOwn ? "mine" : "all"), [assign, setAssign] = useState(params.get("assign") === "1" && runs.length > 0), week = weekOf(etDate(now)), subs = me.subteams.filter((s) => me.user.seesAll || me.user.readOf.includes(s.id)), sub = (subs.find((s) => s.id === me.user.subteamId) ?? subs[0])?.id;
+  const me = useMe(), now = useNow(), q = useApi<Deliverable[]>("/deliverables"), runs = useRunTeams(), execs = useExecTeams(), manage = !me.readOnly && runs.length + execs.length > 0, hasOwn = !!me.user.memberId && !me.user.isAdvisor;
+  const [params] = useSearchParams(), [tab, setTab] = useState(hasOwn ? "mine" : "all"), [assign, setAssign] = useState(params.get("assign") === "1" && manage), week = weekOf(etDate(now)), subs = me.subteams.filter((s) => me.user.seesAll || me.user.readOf.includes(s.id)), sub = (subs.find((s) => s.id === me.user.subteamId) ?? subs[0])?.id;
   const [present, setPresent] = useState(sub ?? "");
   return <Page title="Deliverables" lead="What you owe your subteam, week by week." actions={<>{me.user.oversees && <LinkButton plain to="/work/plan">Weekly plan</LinkButton>}{manage && <Button onClick={() => setAssign(true)}><IconPlus size={18} aria-hidden />Assign work</Button>}</>}>
     {me.user.oversees && hasOwn && <Tabs value={tab} onChange={setTab} tabs={[["mine", "Mine"], ["all", "All I oversee"]]} />}
@@ -51,9 +54,11 @@ const whoText = (who: Task["who"], people: Person[]) => who === "all" ? "Everyon
  * Shared settings (when it's due, how it's handed in, whether it's graded) apply to every task in it.
  */
 export function AssignWork({ onClose, edit, subteamId: start, week: startWeek }: { onClose: () => void; edit?: DeliverableDetail; subteamId?: string; week?: string }) {
-  const me = useMe(), runs = useRunTeams(), d = edit?.deliverable;
-  const [sub, setSub] = useState(d?.subteamId ?? start ?? (runs.find((s) => s.id === me.user.subteamId) ?? runs[0])?.id ?? "");
-  const people = useApi<Person[]>(sub ? `/deliverables/people/${sub}` : null).data ?? [];
+  const me = useMe(), nav = useNavigate(), runs = useRunTeams(), execs = useExecTeams(), d = edit?.deliverable;
+  const [sub, setSub] = useState(d?.subteamId ?? start ?? (runs.find((s) => s.id === me.user.subteamId) ?? runs[0])?.id ?? (execs[0] ? `exec/${execs[0].id}` : ""));
+  // On an exec team, "Everyone else" leaves you out, since you're the one giving out the work.
+  const exec = sub.startsWith("exec/"), subPeople = useApi<Person[]>(sub && !exec ? `/deliverables/people/${sub}` : null).data, team = useApi<{ members: { id: string; name: string }[] }>(exec ? `/tasks/team/${sub}` : null).data;
+  const people: Person[] = exec ? (team?.members ?? []).map((p) => ({ ...p, isNew: false, lead: false, course: "" })) : subPeople ?? [], others = people.filter((p) => p.id !== me.user.memberId), onIt = others.length < people.length;
   const [week, setWeek] = useState(d?.weekOf ?? startWeek ?? weekOf(etDate(me.now)));
   const [due, setDue] = useState(d ? msToEtInput(d.dueAt) : sunday(startWeek ?? weekOf(etDate(me.now)))), [dueMode, setDueMode] = useState<"sun" | "next" | "custom">(d ? "custom" : "sun");
   const [tasks, setTasks] = useState<Task[]>(() => d ? [{ title: d.title, who: edit!.assignees ? edit!.assignees.map((a) => a.memberId) : "all", steps: d.checklist.join("\n"), notes: d.description, together: d.groupWork }] : [blankTask()]);
@@ -64,7 +69,9 @@ export function AssignWork({ onClose, edit, subteamId: start, week: startWeek }:
   const body = (t: Task) => ({ subteamId: sub, title: t.title.trim(), description: t.notes, kind: o.kind, weekOf: week, dueAt: etToMs(due), points: o.graded ? o.points : 0, isMajor: o.graded && o.isMajor, uploadRequired: o.uploadRequired, published: o.published,
     assignees: t.who === "all" ? null : t.who, checklist: t.steps.split("\n").map((x) => x.replace(/^\s*[-*•]\s*/, "").trim()).filter(Boolean), allowDone: o.allowDone, groupWork: t.who !== "all" && t.who.length > 1 && t.together, resources: toInput(links) });
   const ready = tasks.filter((t) => t.title.trim() && (t.who === "all" || t.who.length)), bad = tasks.some((t) => t.title.trim() && t.who !== "all" && !t.who.length);
-  const save = useSend(() => d ? api(`/deliverables/${d.id}`, { method: "PUT", body: body(tasks[0]!) }) : api("/deliverables/many", { body: { items: ready.map(body) } }), d ? "Saved." : `Assigned ${ready.length} task${ready.length === 1 ? "" : "s"}. They've been notified.`);
+  const asTask = (t: Task) => ({ title: t.title.trim(), dueAt: etToMs(due), memberIds: t.who === "all" ? others.map((p) => p.id) : t.who, details: [t.notes.trim(), ...t.steps.split("\n").map((x) => x.replace(/^\s*[-*•]\s*/, "").trim()).filter(Boolean).map((x) => `• ${x}`)].filter(Boolean).join("\n") });
+  // Exec team work opens on Assign tasks, because that's where the lead marks it done.
+  const save = useSend(async () => { if (exec) { await api(`/tasks/team/${sub}/many`, { body: { items: ready.map(asTask) } }); nav(`/lead/tasks?team=${sub}`); } else await (d ? api(`/deliverables/${d.id}`, { method: "PUT", body: body(tasks[0]!) }) : api("/deliverables/many", { body: { items: ready.map(body) } })); }, d ? "Saved." : `Assigned ${ready.length} task${ready.length === 1 ? "" : "s"}. They've been notified.`);
   const copyLast = async () => {
     const p = await api<Plan>(`/deliverables/plan/${sub}/${week}`).catch(() => null), last = p?.weeks[0]?.items ?? [];
     if (!last.length) return toast("Nothing was assigned the week before.", true);
@@ -74,24 +81,25 @@ export function AssignWork({ onClose, edit, subteamId: start, week: startWeek }:
   const dues: [typeof dueMode, string][] = [["sun", `This Sunday, ${fmtDay(addDays(week, 6))}`], ["next", `Next Sunday, ${fmtDay(addDays(week, 13))}`], ["custom", "Pick a time"]];
   return <Dialog wide title={d ? "Edit work" : "Assign work"} onClose={onClose}><form className="space-y-7" onSubmit={(e) => { e.preventDefault(); if (bad) return toast("Pick who each task is for.", true); save.mutate(undefined, { onSuccess: onClose }); }}>
     <div className="grid gap-4 sm:grid-cols-2">
-      {runs.length > 1 && !d && <Field label="Subteam">{(p) => <Select {...p} value={sub} onChange={(v) => { setSub(v); setTasks(tasks.map((t) => ({ ...t, who: "all" }))); }} options={[...(me.user.isStaff ? [["", "Everyone in EWB"] as const] : []), ...runs.map((s) => [s.id, s.name] as const)]} />}</Field>}
-      <Field label="For the week of" hint="Any day works. It counts as that Monday's week.">{(p) => <input {...p} type="date" required className="input" value={week} onChange={(e) => e.target.value && setWeek(weekOf(e.target.value))} />}</Field>
+      {runs.length + execs.length > 1 && !d && <Field label="Team" hint={exec ? "They'll see it under Tasks. It counts toward participation, so you or the team's lead mark it done." : undefined}>{(p) => <Select {...p} value={sub} onChange={(v) => { setSub(v); setTasks(tasks.map((t) => ({ ...t, who: "all" }))); }} options={[...(me.user.isStaff ? [["", "Everyone in EWB"] as const] : []), ...runs.map((s) => [s.id, s.name] as const), ...execs.map((s) => [`exec/${s.id}`, `${s.name} (exec team)`] as const)]} />}</Field>}
+      {exec && runs.length + execs.length === 1 && <p className="text-muted">For {execs[0]!.name}. They'll see it under Tasks. It counts toward participation, so you or the team's lead mark it done.</p>}
+      {!exec && <Field label="For the week of" hint="Any day works. It counts as that Monday's week.">{(p) => <input {...p} type="date" required className="input" value={week} onChange={(e) => e.target.value && setWeek(weekOf(e.target.value))} />}</Field>}
     </div>
     <fieldset><legend className="mb-2 text-sm font-medium">Due</legend><div className="flex flex-wrap gap-2">{dues.map(([k, l]) => <button key={k} type="button" aria-pressed={dueMode === k} onClick={() => setDueMode(k)} className={cx("min-h-10 rounded-full border px-3.5 text-sm", dueMode === k ? "border-ink bg-ink text-white" : "border-line-strong/60 bg-white")}>{l}</button>)}</div>
       {dueMode === "custom" ? <input aria-label="Due date and time" type="datetime-local" required className="input mt-2 sm:max-w-xs" value={due} onChange={(e) => setDue(e.target.value)} /> : <p className="mt-1.5 text-xs text-muted">11:59 PM, New York time.</p>}</fieldset>
 
-    <section aria-label="Tasks" className="space-y-3"><div className="flex flex-wrap items-center justify-between gap-2"><h3>{d ? "Task" : "Tasks"}</h3>{!d && sub && <Button small kind="quiet" onClick={copyLast}>Copy last week's tasks</Button>}</div>
+    <section aria-label="Tasks" className="space-y-3"><div className="flex flex-wrap items-center justify-between gap-2"><h3>{d ? "Task" : "Tasks"}</h3>{!d && sub && !exec && <Button small kind="quiet" onClick={copyLast}>Copy last week's tasks</Button>}</div>
       {tasks.map((t, i) => <div key={i} className="space-y-3 rounded-xl border border-line bg-white p-4">
-        <div className="flex items-start justify-between gap-2"><p className="text-sm font-medium text-muted">{tasks.length > 1 ? `${i + 1}. ` : ""}{whoText(t.who, people)}</p>{tasks.length > 1 && <button type="button" aria-label={`Remove task ${i + 1}`} className="-m-2 grid size-10 place-items-center rounded-lg text-muted hover:bg-alt" onClick={() => setTasks(tasks.filter((_, k) => k !== i))}><IconTrash size={18} aria-hidden /></button>}</div>
-        <Who value={t.who} people={people} newbies={newbies} onChange={(who) => set(i, { who })} disabled={!sub} />
+        <div className="flex items-start justify-between gap-2"><p className="text-sm font-medium text-muted">{tasks.length > 1 ? `${i + 1}. ` : ""}{t.who === "all" && exec && onIt ? "Everyone else" : whoText(t.who, people)}</p>{tasks.length > 1 && <button type="button" aria-label={`Remove task ${i + 1}`} className="-m-2 grid size-10 place-items-center rounded-lg text-muted hover:bg-alt" onClick={() => setTasks(tasks.filter((_, k) => k !== i))}><IconTrash size={18} aria-hidden /></button>}</div>
+        <Who value={t.who} people={people} newbies={newbies} everyone={exec && onIt ? "Everyone else" : "Everyone"} onChange={(who) => set(i, { who })} disabled={!sub} />
         <Field label="Task">{(p) => <input {...p} required={i === 0} maxLength={160} className="input" placeholder="Like “Finalize drawings for the AA”" value={t.title} onChange={(e) => set(i, { title: e.target.value })} />}</Field>
-        <Field label="Steps (optional)" hint="One per line. They tick them off as they go.">{(p) => <textarea {...p} rows={2} className="input field-sizing-content min-h-16" placeholder={"Finish section 2\nUpload drawings to the folder"} value={t.steps} onChange={(e) => set(i, { steps: e.target.value })} />}</Field>
+        <Field label="Steps (optional)" hint={exec ? "One per line." : "One per line. They tick them off as they go."}>{(p) => <textarea {...p} rows={2} className="input field-sizing-content min-h-16" placeholder={"Finish section 2\nUpload drawings to the folder"} value={t.steps} onChange={(e) => set(i, { steps: e.target.value })} />}</Field>
         <Field label="Notes (optional)">{(p) => <textarea {...p} rows={1} className="input field-sizing-content min-h-11" value={t.notes} onChange={(e) => set(i, { notes: e.target.value })} />}</Field>
-        {t.who !== "all" && t.who.length > 1 && <Check label="They hand it in together" hint="One person submits for everyone. You can still score each person." checked={t.together} onChange={(together) => set(i, { together })} />}
+        {!exec && t.who !== "all" && t.who.length > 1 && <Check label="They hand it in together" hint="One person submits for everyone. You can still score each person." checked={t.together} onChange={(together) => set(i, { together })} />}
       </div>)}
       {!d && <Button kind="plain" className="w-full" onClick={() => setTasks([...tasks, blankTask()])}><IconPlus size={18} aria-hidden />Add a task for someone else</Button>}</section>
 
-    <section className="rounded-xl bg-alt px-4 py-1"><button type="button" aria-expanded={more} onClick={() => setMore(!more)} className="flex min-h-12 w-full items-center justify-between text-left text-sm font-medium">More options: grading, how it's handed in, shared links<span aria-hidden className={cx("transition-transform", more && "rotate-90")}>&rsaquo;</span></button>
+    {!exec && <section className="rounded-xl bg-alt px-4 py-1"><button type="button" aria-expanded={more} onClick={() => setMore(!more)} className="flex min-h-12 w-full items-center justify-between text-left text-sm font-medium">More options: grading, how it's handed in, shared links<span aria-hidden className={cx("transition-transform", more && "rotate-90")}>&rsaquo;</span></button>
       {more && <div className="space-y-4 pb-4">
         <div><h4 className="mb-1 text-sm font-medium">How they hand it in</h4><p className="mb-1 text-xs text-muted">Notes, files and links are always allowed.</p>
           <Check label="Ticking it done is enough" hint="For tasks with nothing to upload, like reaching out to a mentor." checked={o.allowDone} onChange={(allowDone) => setO({ ...o, allowDone })} />
@@ -101,19 +109,19 @@ export function AssignWork({ onClose, edit, subteamId: start, week: startWeek }:
             <div className="sm:col-span-2"><Check label="Major deliverable" hint="Each day late takes a point off Responsiveness, unless you override it." checked={o.isMajor} onChange={(isMajor) => setO({ ...o, isMajor })} /></div></div>}</div>
         <div><h4 className="mb-1 text-sm font-medium">Shared links and files</h4><p className="mb-2 text-xs text-muted">Like the Drive folder to put drawings in. Everyone on these tasks sees them.</p><AttachEditor value={links} onChange={setLinks} onBusy={setBusy} /></div>
         <Check label="Visible now" hint="Untick to save it without telling anyone yet." checked={o.published} onChange={(published) => setO({ ...o, published })} />
-      </div>}</section>
-    <div className="sticky -bottom-5 -mx-5 flex flex-wrap items-center justify-end gap-2 border-t border-line bg-white px-5 py-3 sm:-bottom-7 sm:-mx-7 sm:px-7"><Button kind="plain" onClick={onClose}>Cancel</Button><Button type="submit" busy={save.isPending} disabled={busy || (!d && !ready.length)}>{d ? "Save" : `Assign ${ready.length || ""} task${ready.length === 1 ? "" : "s"}`}</Button></div></form></Dialog>;
+      </div>}</section>}
+    <div className="sticky -bottom-5 -mx-5 flex flex-wrap items-center justify-end gap-2 border-t border-line bg-white px-5 py-3 sm:-bottom-7 sm:-mx-7 sm:px-7"><Button kind="plain" onClick={onClose}>Cancel</Button><Button type="submit" busy={save.isPending} disabled={busy || (!d && !ready.length) || (exec && !others.length && ready.some((t) => t.who === "all"))}>{d ? "Save" : `Assign ${ready.length || ""} task${ready.length === 1 ? "" : "s"}`}</Button></div></form></Dialog>;
 }
 /** Everyone, a group, or any mix of people, as big tappable chips. */
-function Who({ value, people, newbies, onChange, disabled }: { value: Task["who"]; people: Person[]; newbies: string[]; onChange: (v: Task["who"]) => void; disabled: boolean }) {
+function Who({ value, people, newbies, everyone, onChange, disabled }: { value: Task["who"]; people: Person[]; newbies: string[]; everyone: string; onChange: (v: Task["who"]) => void; disabled: boolean }) {
   const picked = value === "all" ? [] : value, chip = (on: boolean) => cx("inline-flex min-h-10 items-center gap-1.5 rounded-full border px-3.5 text-sm", on ? "border-brand-ink bg-brand-soft font-medium text-brand-ink" : "border-line bg-white hover:border-line-strong");
   const flip = (id: string) => onChange(picked.includes(id) ? picked.filter((x) => x !== id) : [...picked, id]);
   const groups: [string, string[]][] = [["nEWBs", newbies], ["Leads", people.filter((p) => p.lead).map((p) => p.id)]].filter(([, l]) => (l as string[]).length > 0) as [string, string[]][];
   return <fieldset disabled={disabled}><legend className="mb-2 text-sm font-medium">Who</legend><div className="flex flex-wrap gap-2">
-    <button type="button" aria-pressed={value === "all"} className={chip(value === "all")} onClick={() => onChange("all")}><IconUsers size={16} aria-hidden />Everyone</button>
+    <button type="button" aria-pressed={value === "all"} className={chip(value === "all")} onClick={() => onChange("all")}><IconUsers size={16} aria-hidden />{everyone}</button>
     {groups.map(([label, ids]) => { const on = value !== "all" && ids.every((id) => picked.includes(id)) && picked.length === ids.length; return <button key={label} type="button" aria-pressed={on} className={chip(on)} onClick={() => onChange(on ? [] : ids)}>All {label}</button>; })}
     {people.map((p) => <button key={p.id} type="button" aria-pressed={picked.includes(p.id)} className={chip(picked.includes(p.id))} onClick={() => flip(p.id)}>{picked.includes(p.id) && <IconCheck size={15} aria-hidden />}{p.name}{p.isNew ? " (nEWB)" : ""}</button>)}
-    {!people.length && <p className="text-sm text-muted">Pick a subteam to see its people.</p>}</div></fieldset>;
+    {!people.length && <p className="text-sm text-muted">{disabled ? "Pick a team to see its people." : "No one is on this team yet. A portal admin sets teams on the roster."}</p>}</div></fieldset>;
 }
 
 /* ---------- One piece of work ---------- */

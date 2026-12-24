@@ -3,7 +3,7 @@ import { Component, lazy, Suspense, useEffect, useMemo, useRef, useState } from 
 import { Link, Route, Routes, useLocation } from "react-router";
 import { fmt } from "@shared/time.ts";
 import { api, client, prefetch, useApi, useSend } from "./lib/api.ts";
-import { manage, places } from "./lib/nav.ts";
+import { manage, places, yours } from "./lib/nav.ts";
 import { useMoment } from "./lib/tour.ts";
 import type { Me } from "./lib/types.ts";
 import { cx, Dialog, Field, Load, MeContext, Notice, Page, PlaceContext, Select, useMe } from "./lib/ui.tsx";
@@ -13,7 +13,7 @@ import { Login } from "./pages/login.tsx";
 import { Welcome } from "./lib/welcome.tsx";
 
 const page = <K extends string>(load: () => Promise<Record<K, React.ComponentType>>, name: K) => lazy(async () => ({ default: (await load())[name] }));
-const attendance = () => import("./pages/attendance.tsx"), work = () => import("./pages/work.tsx"), onb = () => import("./pages/onboarding.tsx"), dev = () => import("./pages/development.tsx"), grades = () => import("./pages/grades.tsx"), admin = () => import("./pages/admin.tsx"), present = () => import("./pages/present.tsx"), progress = () => import("./pages/progress.tsx"), tasks = () => import("./pages/tasks.tsx"), issues = () => import("./pages/issues.tsx"), plan = () => import("./pages/issues-plan.tsx"), walk = () => import("./pages/walkthrough.tsx"), gbody = () => import("./pages/gbody.tsx"), slides = () => import("./pages/slides.tsx"), coach = () => import("./lib/coach.tsx");
+const attendance = () => import("./pages/attendance.tsx"), work = () => import("./pages/work.tsx"), onb = () => import("./pages/onboarding.tsx"), dev = () => import("./pages/development.tsx"), grades = () => import("./pages/grades.tsx"), admin = () => import("./pages/admin.tsx"), present = () => import("./pages/present.tsx"), progress = () => import("./pages/progress.tsx"), tasks = () => import("./pages/tasks.tsx"), issues = () => import("./pages/issues.tsx"), plan = () => import("./pages/issues-plan.tsx"), walk = () => import("./pages/walkthrough.tsx"), gbody = () => import("./pages/gbody.tsx"), slides = () => import("./pages/slides.tsx"), account = () => import("./pages/account.tsx"), info = () => import("./pages/info.tsx"), coach = () => import("./lib/coach.tsx");
 const R: [string, React.ComponentType][] = [
   ["/attendance", page(attendance, "MyAttendancePage")], ["/attendance/makeup/:id", page(attendance, "MakeupPage")], ["/lead/attendance", page(attendance, "LeadAttendance")], ["/lead/attendance/:id", page(attendance, "MeetingPage")], ["/admin/at-risk", page(attendance, "AtRisk")],
   ["/work", page(work, "WorkList")], ["/work/plan", page(work, "WeeklyPlan")], ["/work/:id", page(work, "WorkDetail")], ["/lead/review", page(work, "ReviewQueue")],
@@ -23,10 +23,11 @@ const R: [string, React.ComponentType][] = [
   ["/tasks", page(tasks, "MyTasks")], ["/lead/tasks", page(tasks, "TeamTasks")], ["/lead/progress", page(progress, "Tracker")], ["/lead/slides", page(progress, "SlideGenerator")], ["/lead/gbody", page(gbody, "GBodyDeck")], ["/lead/present", page(slides, "GBodySlides")],
   ["/issues", page(issues, "IssuesHome")], ["/issues/cycle/:id", page(plan, "CycleRedirect")], ["/issues/:key", page(issues, "TeamIssues")], ["/issues/:key/triage", page(issues, "TeamTriage")], ["/issue/:ident", page(issues, "IssuePage")],
   ["/issues/:key/cycles", page(plan, "CyclesPage")], ["/issues/:key/cycles/:id", page(plan, "CyclePage")], ["/issues/:key/projects", page(plan, "ProjectsPage")], ["/issues/:key/projects/:pid", page(plan, "ProjectPage")], ["/issues/:key/roadmap", page(plan, "RoadmapPage")], ["/issues/:key/settings", page(plan, "SettingsPage")],
-  ["/walkthrough", page(walk, "Walkthrough")],
+  ["/walkthrough", page(walk, "Walkthrough")], ["/account", page(account, "AccountPage")], ["/semester-form", page(account, "SemesterForm")], ["/lead/info", page(info, "MemberInfo")],
   ["/admin/roster", page(admin, "Roster")], ["/admin/semester", page(admin, "SemesterPage")], ["/admin/operations", page(admin, "Operations")], ["/admin/audit", page(admin, "AuditLog")],
 ];
 const PresentSession = page(present, "PresentSession"), PresentMeetingCode = page(present, "PresentMeetingCode"), PresentGBody = page(gbody, "PresentGBody"), PresentSlides = page(slides, "PresentSlides"), PresenterView = page(slides, "PresenterView"), PresentWeek = page(present, "PresentWeek"), PresentOnboarding = page(present, "PresentOnboarding");
+const Setup = lazy(async () => ({ default: (await account()).Setup }));
 const Coach = lazy(async () => ({ default: (await coach()).Coach })), HelpSheet = lazy(async () => ({ default: (await coach()).HelpSheet }));
 
 /** One broken page shows a message. The menu and everything else keep working. */
@@ -37,7 +38,7 @@ class Catch extends Component<{ children: React.ReactNode }, { failed: boolean }
 }
 
 export function App() {
-  const q = useApi<Me>("/me"), { pathname } = useLocation();
+  const q = useApi<Me>("/me"), { pathname } = useLocation(), [skipped, setSkipped] = useState(false);
   const me = useMemo(() => (q.data ? { ...q.data, skew: q.data.now - Date.now() } : null), [q.data]);
   // Remembers only that someone was signed in here, so the page can draw its frame while their details load.
   useEffect(() => { if (me) localStorage.setItem("ewb-in", "1"); else if (q.error?.status === 401) localStorage.removeItem("ewb-in"); }, [!!me, q.error]);
@@ -47,6 +48,8 @@ export function App() {
   if (pathname === "/checkin") return <MeContext value={me}>{me ? <Shell><CheckIn /></Shell> : q.error?.status === 401 ? <CheckIn /> : <Load q={q}>{() => null}</Load>}</MeContext>;
   if (q.error?.status === 401) return <Login />;
   if (!me) return q.error || localStorage.getItem("ewb-in") ? <Frame><Load q={q}>{() => null}</Load></Frame> : null;
+  // Account details come first on someone's first visit. Checking in and presenting never wait for them.
+  if (me.setup && !me.setup.account && !skipped && !pathname.startsWith("/present/")) return <MeContext value={me}>{greet}<Suspense fallback={null}><Setup onSkip={me.user.demo ? () => setSkipped(true) : undefined} /></Suspense></MeContext>;
   return <MeContext value={me}>{greet}<Suspense fallback={<div className="p-6"><Load q={{ error: null }}>{() => null}</Load></div>}><Routes>
     <Route path="/present/session/:id" element={<PresentSession />} /><Route path="/present/attendance/:id" element={<PresentMeetingCode />} /><Route path="/present/gbody/:id" element={<PresentGBody />} /><Route path="/present/slides/:id" element={<PresentSlides />} /><Route path="/present/slides/:id/presenter" element={<PresenterView />} /><Route path="/present/meeting/:subteam/:week" element={<PresentWeek />} /><Route path="/present/onboarding/:id" element={<PresentOnboarding />} />
     <Route path="*" element={<Shell><Catch key={pathname}><Suspense fallback={<Load q={{ error: null }}>{() => null}</Load>}><Routes><Route path="/" element={<Home />} /><Route path="/manage" element={<Manage />} />{R.map(([p, C]) => <Route key={p} path={p} element={<C />} />)}<Route path="*" element={<Page title="Page not found" lead="That link doesn't go anywhere."><Link className="link" to="/">Go to Home</Link></Page>} /></Routes></Suspense></Catch></Shell>} />
@@ -66,7 +69,7 @@ function Manage() {
 
 function Shell({ children }: { children: React.ReactNode }) {
   const me = useMe(), u = me.user, [account, setAccount] = useState(false), [demo, setDemo] = useState(false), [menu, setMenu] = useState(false), [help, setHelp] = useState(false), { pathname } = useLocation();
-  const all = places(me), runs = manage(me).length > 0, up = UP.find(([re]) => re.test(pathname)), managing = pathname === "/manage" || up?.[1] === "/manage" || pathname.startsWith("/lead/"), here = managing ? undefined : all.find((p) => p.tabs.some((t) => at(pathname, t[0])) || (p.label === "Attendance" && pathname === "/checkin"));
+  const all = places(me), runs = manage(me).length > 0, up = UP.find(([re]) => re.test(pathname)), managing = pathname === "/manage" || up?.[1] === "/manage" || pathname.startsWith("/lead/"), here = managing ? undefined : all.find((p) => p.tabs.some((t) => at(pathname, t[0])) || (p.label === "Attendance" && pathname === "/checkin")) ?? [yours(me)].find((p) => p.tabs.some((t) => at(pathname, t[0])));
   const leave = useSend(() => api("/demo", { body: { memberId: null } }), "You're back in the live portal.");
   useEffect(() => { scrollTo(0, 0); }, [pathname]);
   const top = (on: boolean) => cx("inline-flex min-h-11 items-center border-b-2 text-sm", on ? "border-brand font-medium text-ink" : "border-transparent text-muted hover:text-ink"), wrap = "mx-auto w-full max-w-5xl px-5 sm:px-8";
@@ -103,6 +106,7 @@ function Account({ onClose, onDemo }: { onClose: () => void; onDemo: () => void 
   const row = "flex min-h-12 w-full items-center border-t border-line text-left hover:text-brand-ink";
   return <Dialog title={u.name} onClose={onClose}><p className="-mt-3 mb-5 text-sm text-muted">{u.title ?? (u.isAdmin ? "Portal admin" : u.isAdvisor ? "Advisor" : u.isNew ? "nEWB" : me.subteams.filter((s) => u.subteamIds.includes(s.id)).map((s) => s.name).join(" and ") || "Member")}, {me.semester.name}</p>
     {!u.demo && real.length > 1 && <div className="mb-5"><Field label="Semester">{(p) => <Select {...p} value={me.semester.id} onChange={(v) => swap.mutate(v)} options={real.map((s) => [s.id, `${s.name}${s.status === "active" ? "" : ` (${s.status})`}`] as const)} />}</Field></div>}
+    {yours(me).tabs.map(([to, label]) => <Link key={to} className={row} to={to} onClick={onClose}>{label}{to === "/semester-form" && me.setup && !me.setup.form && <span className="ml-auto text-sm text-warn">Not finished</span>}</Link>)}
     <Link className={row} to="/walkthrough" onClick={onClose}>Walkthrough of the portal</Link>
     {u.canDemo && <button className={row} onClick={onDemo}>{u.demo ? "Switch demo person" : "Open demo mode"}</button>}
     <a className={row} href="https://ewbcornell.org">Go to ewbcornell.org</a>

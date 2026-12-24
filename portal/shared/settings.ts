@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { FormLinks } from "./forms.ts";
 
 /** Per-semester settings. Defaults come from the Fall 2026 syllabus. Everything here is editable by E-Board. */
 export const Settings = z.object({
@@ -28,6 +29,8 @@ export const Settings = z.object({
     surveyLateCredit: z.number().min(0).max(1),
   }),
   notifications: z.object({ email: z.boolean(), slack: z.boolean() }),
+  /** Folders and pages the beginning-of-semester form sends people to. Missing until E-Board adds them. */
+  formLinks: FormLinks.optional(),
 });
 export type Settings = z.infer<typeof Settings>;
 

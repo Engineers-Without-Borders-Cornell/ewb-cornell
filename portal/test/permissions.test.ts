@@ -1,4 +1,5 @@
 import { beforeAll, describe, expect, it } from "vitest";
+import { BLANK_FORM, NO_LINKS } from "../shared/forms.ts";
 import { HOUR } from "../shared/time.ts";
 import * as t from "../worker/db/schema.ts";
 import { app } from "../worker/index.ts";
@@ -144,6 +145,10 @@ const CASES: Case[] = [
   ["POST", "/tickets/issues/bulk", { ids: ["tk1"], patch: { priority: 1 } }, work1], ["GET", "/tickets/issues/PM-1", undefined, on1, "/tickets/issues/:ref"], ["PATCH", "/tickets/issues/PM-1", { priority: 2 }, work1, "/tickets/issues/:ref"],
   ["POST", "/tickets/issues/PM-2/archive", { archived: false }, ["ann", ...leads1], "/tickets/issues/:ref/archive"], ["POST", "/tickets/issues/PM-1/comments", { body: "hi" }, work1, "/tickets/issues/:ref/comments"], ["PUT", "/tickets/comments/cm1", { body: "edit" }, ["ann"], "/tickets/comments/:id"],
   ["POST", "/tickets/issues/PM-1/relations", { to: "PM-2", kind: "related" }, work1, "/tickets/issues/:ref/relations"], ["POST", "/tickets/issues/PM-1/links", { url: "https://example.com/a", title: "a" }, work1, "/tickets/issues/:ref/links"], ["PUT", "/tickets/issues/PM-1/attachments", { attachments: [] }, work1, "/tickets/issues/:ref/attachments"],
+  ["POST", "/tasks/team/exec/x1/many", { items: [task("ann"), task("cat")] }, ["lead1", ...exec1], "/tasks/team/:kind/:teamId/many"], ["POST", "/tasks/team/subteam/s1/many", { items: [task("ann")] }, leads1, "/tasks/team/:kind/:teamId/many"],
+  // Account details and semester forms. Leads and advisors never see anyone else's.
+  ["GET", "/account", undefined, "all"], ["GET", "/semester-form", undefined, mem], ["PUT", "/semester-form", { answers: BLANK_FORM, submit: false }, mem.filter((w) => w !== "advisor")],
+  ["GET", "/member-info", undefined, board], ["GET", "/member-info/ann", undefined, board, "/member-info/:id"], ["GET", "/member-info/export", undefined, board], ["POST", "/member-info/remind", {}, board], ["PUT", "/member-info/links", NO_LINKS, board],
   // Administration
   ["GET", "/roster", undefined, admin], ["POST", "/roster/import", { apply: false, rows: [{ netid: "zz1", name: "Z" }] }, admin], ["PATCH", "/members/ann", { credits: 2 }, admin, "/members/:id"], ["DELETE", "/members/ann", undefined, admin, "/members/:id"], ["PUT", "/flags/canvas", { enabled: true }, admin, "/flags/:key"],
   ["PATCH", "/semesters/sem", { name: "Test Term" }, admin, "/semesters/:id"], ["POST", "/semesters", { name: "n", startsOn: "2030-01-01", endsOn: "2030-05-01" }, admin], ["POST", "/subteams", { name: "Another" }, admin], ["PUT", "/subteams/s2", { name: "Business" }, admin, "/subteams/:id"],
@@ -151,7 +156,7 @@ const CASES: Case[] = [
   ["GET", "/me", undefined, "all"], ["GET", "/dashboard", undefined, "all"], ["GET", "/notifications", undefined, "all"],
 ];
 /** Acts only on the caller's own data, or is covered by its own test. */
-const ELSEWHERE = new Set(["GET /auth/config", "POST /auth/google", "POST /auth/dev", "POST /auth/logout", "POST /me/semester", "POST /demo", "POST /checkin/claim", "POST /checkin/confirm", "POST /ops/backup-report", "POST /uploads", "PUT /uploads/:id/parts/:n",
+const ELSEWHERE = new Set(["PUT /account", "GET /auth/config", "POST /auth/google", "POST /auth/dev", "POST /auth/logout", "POST /me/semester", "POST /demo", "POST /checkin/claim", "POST /checkin/confirm", "POST /ops/backup-report", "POST /uploads", "PUT /uploads/:id/parts/:n",
   "PUT /deliverables/:id/submission", "POST /excuses", "POST /excuses/:id/withdraw", "PUT /meetings/:id/makeup", "PUT /meetings/:id/deck", "PATCH /meetings/:id/deck", "DELETE /meetings/:id/deck", "POST /meetings/:id/slides/seen", "GET /meetings/google/:doc/:type", "PUT /onboarding/groups/:id/updates/:week", "PUT /checklist-items/:id", "PUT /reflections/:id/response", "PUT /canvas/assignments/:id/self-report", "POST /notifications/read", "POST /semesters/:id/activate", "DELETE /tasks/:id",
   // Issue tracker: removals that only work once, the Linear import (it calls Linear), and the signed webhooks. All in tickets.test.ts.
   "DELETE /deliverables/:id", "DELETE /tickets/teams/:sid/labels/:id", "DELETE /tickets/comments/:id", "DELETE /tickets/relations/:id", "DELETE /tickets/links/:id", "POST /tickets/teams/:sid/import/linear", "POST /hooks/linear/:sid", "POST /hooks/github/:sid"]);

@@ -151,7 +151,17 @@ To change the database, edit `worker/db/schema.ts`, run `npm run db:generate`, r
 2. Check the rules against the new syllabus: absence limits, points and the percentage for an S. All of them are editable there.
 3. **Roster → Import a CSV.** You see every change before anything is saved. A semester can't go live with an empty roster.
 4. Add the G-Body dates in **Meetings**, skipping breaks. Subteam leads add their own.
-5. Press **Make it live**. The old semester's final standings are saved and it becomes read-only. Anyone not on the new roster can no longer sign in.
+5. Open **Member info → Form links** and check the headshot folder, resume folder and Canvas safety course that the beginning-of-semester form points to. They live in the semester's settings, not in this public repository, and a new semester starts with a copy.
+6. Press **Make it live**. The old semester's final standings are saved and it becomes read-only. Anyone not on the new roster can no longer sign in.
+
+### Account details and the beginning-of-semester form
+
+- **Manage account** holds what almost never changes: Cornell ID number, phone, major, graduation year, and optionally other contact info and a birthday. It belongs to the person, so it carries over every semester. Name, NetID and email come from the roster.
+- **Semester form** is filled in once a semester, in four parts that save as people go. It starts with last semester's hometown, involvements, experience, interests and LinkedIn. Only the ideas for socials are optional.
+- The first time someone signs in, they fill in their account before anything else, then go to the form. They can finish the form later, and Home reminds them. Checking in to a meeting is never held up by either one.
+- **Member info** (E-Board and portal admins) shows who still has to finish, sends a reminder, reads the answers and downloads a CSV. The download is logged. The CSV has Cornell IDs and phone numbers, so keep it out of this repository and delete it when you're done.
+- What someone says about enrollment never changes the roster, because the roster decides how they're graded. Member info marks where the two differ, and an admin can update the roster from there.
+- Turn it all off with **First sign-in setup and beginning-of-semester form** in Semester settings. The questions and rules are in `shared/forms.ts`. Tests: `test/forms.test.ts`.
 
 ### Project tracker and GBody slides
 
@@ -199,13 +209,13 @@ It reads the same lists as the menu (`web/src/lib/nav.ts`), so it always matches
 | Who | What they can open |
 | --- | --- |
 | Portal admins | Everything, including the roster, settings and every subteam |
-| E-Board | G-Body and lead meetings, make-up forms and onboarding, plus the subteams and exec team they're on. They can give tasks to any exec team |
+| E-Board | G-Body and lead meetings, make-up forms and onboarding, plus the subteams and exec team they're on. They can give tasks to any exec team, and see everyone's account details and semester form |
 | Subteam leads | The subteams they lead, and onboarding. They can give tasks on their subteam and on the exec team they're on |
 | Advisors | The subteams they're on, read only |
 | nEWBs | Their own records and subteams, and Onboarding |
 | Members | Their own records and subteams |
 
-An admin sets all of this on **Roster**. Someone can be on several subteams: they get the same access to each, but only the main one counts toward attendance limits and grades. Subteam tasks can be marked done by the person who has them. Exec team tasks count toward participation, so whoever assigned one, or the team's lead, marks it done. The rules are in `worker/access/context.ts`, and `test/permissions.test.ts` checks every route against them.
+An admin sets all of this on **Roster**. Someone can be on several subteams: they get the same access to each, but only the main one counts toward attendance limits and grades. Subteam tasks can be marked done by the person who has them. Exec team tasks count toward participation, so whoever assigned one, or the team's lead, marks it done. The rules are in `worker/access/context.ts`, and `test/permissions.test.ts` checks every route against them. Subteam leads and advisors can't see anyone else's account details or semester form.
 
 ### The roster file
 
@@ -342,6 +352,7 @@ Data: migration `0003_tickets.sql` only adds tables. Tests: `test/tickets.test.t
 ## Assigning work (deliverables)
 
 - **Assign work** (Work → Deliverables, or Manage) gives one or many tasks in one go: each to everyone, to a group (all nEWBs, all leads) or to any people, with its own steps. "Copy last week's tasks" starts from the week before. Shared options: due date (this Sunday, next Sunday or any time), whether it counts toward the grade, whether ticking it done is enough, whether an upload is required, and shared links (like the Drive folder).
+- **Exec teams:** an exec team's lead, and E-Board, can pick an exec team in the same **Assign work** window. That work is saved as tasks, so it shows under **Tasks**, counts toward participation, and never touches a subteam's grades.
 - **Handing in:** tick steps, write a note, add files or links, or just mark it done when allowed. "Save progress" keeps work without handing it in. For pairs and groups set to hand in together, one person hands in for everyone and each person is still reviewed on their own.
 - **Weekly plan** (`/work/plan`): last week, this week and next week for a subteam, who's on each task and who's handed in. **Carry over** copies unfinished work to the next week for only the people who hadn't finished. **Present** shows Last Week and This Week full screen, with no names of who's behind.
 - **Files:** PDFs, images, video, Office files, ZIP, AutoCAD (`.dwg`, `.dxf`), EPANET (`.inp`, `.net`, `.rpt`), CSV, text and Google Earth (`.kml`, `.kmz`), up to 100 MB; larger work goes in as a Google Drive link. A DWG needs a PDF plot or a DXF export beside it, since browsers can't draw a DWG.

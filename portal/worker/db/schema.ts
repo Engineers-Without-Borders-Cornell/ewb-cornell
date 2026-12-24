@@ -2,6 +2,7 @@ import type { SlidesRecord, Spot } from "../../shared/deck.ts";
 import { sql } from "drizzle-orm";
 import { index, integer, primaryKey, real, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqlite-core";
 import type { AttendanceStatus, Course, Flag, MeetingKind, Role } from "../../shared/enums.ts";
+import type { FormAnswers } from "../../shared/forms.ts";
 import type { Settings } from "../../shared/settings.ts";
 import type { GradeResult } from "../../shared/rules.ts";
 import type { StateType } from "../../shared/tickets.ts";
@@ -22,6 +23,12 @@ export const semesters = sqliteTable("semesters", {
 export const people = sqliteTable("people", {
   id: id(), netid: text().notNull(), loginEmail: text().notNull(), name: text().notNull(),
 }, (t) => [uniqueIndex("people_netid").on(t.netid), uniqueIndex("people_email").on(t.loginEmail)]);
+
+/** Contact details and the like, which carry over from semester to semester. Only the person, E-Board and admins may read it. */
+export const profiles = sqliteTable("profiles", {
+  personId: text().primaryKey().references(() => people.id), cornellId: text().notNull(), phone: text().notNull(), otherContact: text().notNull().default(""),
+  major: text().notNull(), gradYear: text().notNull(), birthday: text().notNull().default(""), updatedAt: at().notNull(),
+});
 
 export const adminGrants = sqliteTable("admin_grants", {
   personId: text().primaryKey().references(() => people.id), grantedBy: text(), at: at().notNull(),
@@ -53,6 +60,11 @@ export const memberRoles = sqliteTable("member_roles", {
 export const memberSubteams = sqliteTable("member_subteams", {
   memberId: text().notNull().references(() => members.id), subteamId: text().notNull().references(() => subteams.id),
 }, (t) => [primaryKey({ columns: [t.memberId, t.subteamId] }), index("member_subteams_team").on(t.subteamId)]);
+
+/** One beginning-of-semester form per member. It's a draft until submittedAt is set. */
+export const semesterForms = sqliteTable("semester_forms", {
+  memberId: text().primaryKey().references(() => members.id), answers: text({ mode: "json" }).$type<FormAnswers>().notNull(), submittedAt: at(), updatedAt: at().notNull(),
+});
 
 export const sessions = sqliteTable("sessions", {
   id: id(), tokenHash: text().notNull(), personId: text().notNull().references(() => people.id),

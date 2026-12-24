@@ -1,4 +1,4 @@
-import { manage, places } from "./nav.ts";
+import { manage, places, yours } from "./nav.ts";
 import type { Me } from "./types.ts";
 import { chapters, pageOf, type Stop } from "./walkthrough.ts";
 
@@ -63,7 +63,10 @@ const CARDS: Record<Stop["to"], (me: Me) => (Bit | false)[]> = {
     { text: "At your meeting, open it here and press **Open check-in**. Then put the code on the big screen.", find: "Now and next" },
     { text: "When someone asks to miss a meeting, it waits under **Excuses**. Approve or deny it, and they're told." },
   ] : [{ text: "When your subteams meet. **Attendance grid** shows who has been coming." }]; },
-  "/work?assign=1": () => [{ text: "Press **Assign work** for anything people hand in. It can go to everyone, a group or one person." }],
+  "/work?assign=1": () => [{ text: "Press **Assign work** to give out work to your subteam or exec team. It can go to everyone, a group or one person." }],
+  "/account": () => [{ text: "Your phone number, major and other details. They carry over each semester, so change them here only when something changes.", find: "Manage account" }],
+  "/semester-form": () => [{ text: "Everyone fills this in once a semester. It saves as you go, so you can stop and come back.", find: "Semester form" }],
+  "/lead/info": () => [{ text: "See who still has to fill in their details or form, and **Remind** them. Add this semester's folders under **Form links** first.", find: "Form links" }],
   "/work/plan": (me) => [{ text: `Last week, this week and next, side by side.${who(me).runs ? " **Carry over** gives unfinished work another week." : ""}`, find: "Carry over|This week" }],
   "/lead/review": () => [{ text: "Work waiting for your feedback, oldest first. Press **Open**, then **Review** beside the person's name." }],
   "/lead/members": (me) => [{ text: `A page for each person on your teams.${who(me).runs ? " After a one-on-one, open theirs and add a check-in note." : ""}`, find: "Name" }],
@@ -93,6 +96,7 @@ export function tours(me: Me): Tour[] {
     basics.push(...on(to));
     if (to === "/attendance") basics.push({ page: to, title: "Your turn", text: "Next is checking in. Press **Check in**.", find: "Check in", go: "/checkin" }, ...on("/checkin"));
   }
+  basics.push(...yours(me).tabs.flatMap(([to]) => on(to)));
   basics.push({ page: basics.at(-1)!.page, title: "Getting help", text: "That's the basics. If a page confuses you, press **Help** at the top. It explains the page you're on.", find: "#help" });
   const lists = manage(me).map(([title, items]): [SetName, string, Card[]] => [title === "Admin" ? "admin" : "team", title, [
     { page: "/manage", title: "Manage", text: `These pages are under **Menu**, then **Manage**. This is the ${title} list.`, wide: `These pages are all under **Manage**, at the top. This is the ${title} list.`, find: title }, ...items.flatMap(([to]) => on(to))]]);

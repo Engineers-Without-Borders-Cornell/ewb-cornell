@@ -1,4 +1,4 @@
-import { manage, type Path, places } from "./nav.ts";
+import { manage, type Path, places, yours } from "./nav.ts";
 import type { Me } from "./types.ts";
 
 /**
@@ -27,7 +27,7 @@ const WORDS: Record<Stop["to"], (me: Me) => Words> = {
       (decides || reads) && "**Waiting on you** counts what others need from you, such as excuses to decide and work to review. It only appears when there's something to do.",
       f.attendance && "**Coming up** shows the next week's meetings, with times and places.",
       !!u.memberId && "The bell at the top holds your notifications: decisions, feedback, new work and deadlines.",
-      "Your initials at the top right open your account, where you can sign out or come back to this walkthrough. On a phone, press **Menu**, then **Account**.",
+      "Your initials at the top right open your account, where you can change your details, sign out or come back to this walkthrough. On a phone, press **Menu**, then **Account**.",
       u.canDemo && "Your account also has demo mode, which shows the portal as anyone in an invented semester. Nothing you do there touches real members.",
     ] }; },
   "/checkin": (me) => { const { f, rules: { attendance: a } } = can(me); return {
@@ -197,15 +197,16 @@ const WORDS: Record<Stop["to"], (me: Me) => Words> = {
       admin && "**Turnout** compares how many people came to each meeting.",
       f.geofence && decides && "To check location at check-in, add the meeting's latitude and longitude when you edit it.",
     ] }; },
-  "/work?assign=1": () => ({
-    why: "Give out deliverables: work that gets handed in, reviewed and, if you like, graded.",
+  "/work?assign=1": (me) => { const { u, f, runs } = can(me), execs = f.development && u.execAssign.length > 0; return {
+    why: runs ? "Give out deliverables: work that gets handed in, reviewed and, if you like, graded." : "Give your exec team its work, all in one go.",
     steps: [
-      "Press **Assign work**. For each task, choose everyone, a group such as all nEWBs, or particular people.",
+      "Press **Assign work**, then pick the team if you run more than one. For each task, choose everyone, a group such as all nEWBs, or particular people.",
+      execs && "Your exec team is in the list too. That work shows up under people's **Tasks** and counts toward participation, so you mark it done on **Assign tasks**.",
       "Put each step on its own line, so people can tick them off.",
-      "Add as many tasks as you need before you save, or start from **Copy last week's tasks**.",
-      "Open **More options** to grade it, require an upload, or attach a shared folder.",
-      "Everyone is notified when you press **Assign**. Untick **Visible now** to save it without telling anyone yet.",
-    ] }),
+      runs ? "Add as many tasks as you need before you save. For a subteam, you can start from **Copy last week's tasks**." : "Add as many tasks as you need before you save.",
+      runs && "For a subteam, open **More options** to grade it, require an upload, or attach a shared folder.",
+      `Everyone is notified when you press **Assign**.${runs ? " Untick **Visible now** to save subteam work without telling anyone yet." : ""}`,
+    ] }; },
   "/work/plan": (me) => { const { runs } = can(me); return {
     why: "Last week, this week and next week side by side, with who's on what.",
     steps: [
@@ -248,6 +249,31 @@ const WORDS: Record<Stop["to"], (me: Me) => Words> = {
       admin && "**Add a survey** sets its link and due date for everyone.",
     ] }; },
 
+  "/account": () => ({
+    why: "Your contact details, major and graduation year. They stay the same from semester to semester.",
+    steps: [
+      "Change anything that's out of date, then press **Save changes**.",
+      "Everything is needed except **Other contact info** and **Birthday**.",
+      "Your name, NetID and email come from the roster. If one is wrong, tell a portal admin.",
+      "Only you, E-Board and portal admins can see this page's details.",
+    ] }),
+  "/semester-form": () => ({
+    why: "A short form about this semester: your enrollment, what goes on our website, and what you want from EWB.",
+    steps: [
+      "Fill in one part, then press **Next**. Each part saves as you go.",
+      "Need your headshot or a Canvas module first? Press **Finish later** and come back. Home reminds you until it's done.",
+      "**Send form** is on the last part. After that, **Change my answers** lets you fix something.",
+      "Next semester we fill in your hometown, experience and interests from this one, so you only check them.",
+    ] }),
+  "/lead/info": (me) => { const { admin } = can(me); return {
+    why: "Everyone's contact details and beginning-of-semester form, in one place.",
+    steps: [
+      "Start with **Form links**. Add this semester's headshot, resume and Canvas links, so members know where to go.",
+      "Choose **Still to finish** in the list to see who's left. **Remind** sends them a notification, once a day at most.",
+      "Press **Open** beside a name to read their details and answers.",
+      `A note under **Enrollment** means their answer doesn't match the roster. The roster decides how they're graded. ${admin ? "Open them and press **Update the roster** to change it." : "Ask a portal admin to change it."}`,
+      "**Download CSV** saves everything, including phone numbers and Cornell IDs. Keep that file private, and delete it when you're done.",
+    ] }; },
   /* ---------- Portal admins ---------- */
   "/admin/at-risk": () => ({
     why: "People at an absence limit, over one, or one absence away.",
@@ -285,6 +311,7 @@ export function chapters(me: Me): Chapter[] {
   const stop = (to: Stop["to"], title: string): Stop => { const w = WORDS[to](me); return { to, title, why: w.why, steps: w.steps.filter((x): x is string => !!x) }; };
   return [
     ...places(me).map((p) => ({ title: p.label, stops: p.tabs.flatMap(([to, label]) => (to === "/attendance" ? [stop("/checkin", "Check in to a meeting"), stop(to, "Absences and excuses")] : [stop(to, label)])) })),
+    { title: yours(me).label, stops: yours(me).tabs.map(([to, label]) => stop(to, label)) },
     ...manage(me).map(([title, items]) => ({ title, stops: items.map(([to, label]) => stop(to, label)) })),
   ];
 }

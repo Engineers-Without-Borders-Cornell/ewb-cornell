@@ -46,15 +46,17 @@ export async function teamTasks(c: Ctx, kind: TeamKind, id: string) {
 }
 const onTeam = (c: Ctx, kind: TeamKind, id: string) => and(eq(t.members.semesterId, c.semester.id), eq(t.members.active, true), notAdvisor, kind === "subteam" ? onSubteams([id]) : eq(t.members.execTeamId, id));
 
-export async function assignTask(c: Ctx, kind: TeamKind, teamId: string, v: { memberIds: string[]; title: string; details: string; dueAt: number | null }) {
-  const team = await getTeam(c, kind, teamId);
-  const ok = await c.db.select({ id: t.members.id }).from(t.members).where(and(onTeam(c, kind, teamId), inArray(t.members.id, v.memberIds)));
-  if (ok.length !== new Set(v.memberIds).size) throw bad(`Pick people who are on ${team.name}.`);
-  await runAll(c.db, ok.flatMap(({ id: memberId }) => {
+export interface NewTask { memberIds: string[]; title: string; details: string; dueAt: number | null }
+/** Saves every task or none, so a mistake in one doesn't leave half a list behind. */
+export async function assignTasks(c: Ctx, kind: TeamKind, teamId: string, list: NewTask[]) {
+  const team = await getTeam(c, kind, teamId), ids = [...new Set(list.flatMap((v) => v.memberIds))];
+  const ok = await c.db.select({ id: t.members.id }).from(t.members).where(and(onTeam(c, kind, teamId), inArray(t.members.id, ids)));
+  if (ok.length !== ids.length) throw bad(`Pick people who are on ${team.name}.`);
+  await runAll(c.db, list.flatMap((v) => [...new Set(v.memberIds)].flatMap((memberId) => {
     const id = newId(c.now), row = { id, memberId, title: v.title, details: v.details || null, dueAt: v.dueAt, assignedBy: c.user.name, assignerPersonId: c.user.personId };
     return [kind === "subteam" ? c.db.insert(S).values({ ...row, subteamId: teamId }) : c.db.insert(X).values({ ...row, execTeamId: teamId }),
       memberId !== c.user.memberId && notify(c.db, c.now, { memberId, kind: "task", title: `New task: ${v.title}`, link: "/tasks", dedupe: `task:${id}` })];
-  }));
+  })));
 }
 
 async function getTask(c: Ctx, id: string) {

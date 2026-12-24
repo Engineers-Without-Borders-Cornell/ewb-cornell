@@ -7,6 +7,7 @@ import { type App, body, notFound, zDay, zId, zMs, zReq, zText } from "../lib/ht
 import { zAttach } from "./work.ts";
 
 const zKind = z.enum(["subteam", "exec"]);
+const zTask = z.object({ memberIds: z.array(zId).min(1).max(100), title: zReq(300), details: zText(3000), dueAt: zMs.nullable() });
 
 export const onboardingRoutes = new Hono<App>()
   .get("/onboarding/projects", async (c) => c.json(await O.listProjects(c.var.ctx)))
@@ -34,6 +35,7 @@ export const developmentRoutes = new Hono<App>()
   .put("/notes/:id/share", async (c) => { await D.shareNote(c.var.ctx, c.req.param("id"), (await body(c, z.object({ share: z.boolean() }))).share); return c.json({ ok: true }); })
   .get("/tasks", async (c) => c.json(await T.myTasks(c.var.ctx)))
   .get("/tasks/team/:kind/:teamId", async (c) => c.json(await T.teamTasks(c.var.ctx, zKind.parse(c.req.param("kind")), c.req.param("teamId"))))
-  .post("/tasks/team/:kind/:teamId", async (c) => { await T.assignTask(c.var.ctx, zKind.parse(c.req.param("kind")), c.req.param("teamId"), await body(c, z.object({ memberIds: z.array(zId).min(1).max(100), title: zReq(300), details: zText(3000), dueAt: zMs.nullable() }))); return c.json({ ok: true }); })
+  .post("/tasks/team/:kind/:teamId", async (c) => { await T.assignTasks(c.var.ctx, zKind.parse(c.req.param("kind")), c.req.param("teamId"), [await body(c, zTask)]); return c.json({ ok: true }); })
+  .post("/tasks/team/:kind/:teamId/many", async (c) => { await T.assignTasks(c.var.ctx, zKind.parse(c.req.param("kind")), c.req.param("teamId"), (await body(c, z.object({ items: z.array(zTask).min(1).max(20) }))).items); return c.json({ ok: true }); })
   .put("/tasks/:id", async (c) => { await T.finishTask(c.var.ctx, c.req.param("id"), (await body(c, z.object({ done: z.boolean() }))).done); return c.json({ ok: true }); })
   .delete("/tasks/:id", async (c) => { await T.removeTask(c.var.ctx, c.req.param("id")); return c.json({ ok: true }); });

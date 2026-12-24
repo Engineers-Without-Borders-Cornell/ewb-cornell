@@ -1,5 +1,6 @@
 import { IconAlertTriangle, IconCheck } from "@tabler/icons-react";
 import { useState } from "react";
+import { useSearchParams } from "react-router";
 import { etToMs, fmt } from "@shared/time.ts";
 import { api, useApi, useSend } from "../lib/api.ts";
 import { Actions, Badge, Button, Card, Check, Dialog, Empty, Field, Load, Page, Select, useMe, useNow } from "../lib/ui.tsx";
@@ -11,6 +12,8 @@ type TeamTask = Task & { name: string };
 interface Team { team: Person; members: Person[]; tasks: TeamTask[] }
 
 export const TaskState = ({ x }: { x: Pick<Task, "completedAt" | "dueAt"> }) => { const now = useNow(); return x.completedAt ? <Badge tone="good" icon={IconCheck}>Done</Badge> : x.dueAt && x.dueAt < now ? <Badge tone="bad" icon={IconAlertTriangle}>Past due</Badge> : <Badge>To do</Badge>; };
+/** Notes often hold a folder or a doc, so links open. */
+const Details = ({ text }: { text: string }) => <>{text.split(/(https?:\/\/[^\s<>"]*[^\s<>".,;:!?)])/).map((x, i) => (i % 2 ? <a key={i} href={x} target="_blank" rel="noreferrer" className="link break-words">{x}</a> : x))}</>;
 const due = (at: number | null) => (at ? `Due ${fmt(at)}` : "No due date");
 const useFinish = () => useSend((v: { id: string; done: boolean }) => api(`/tasks/${v.id}`, { method: "PUT", body: { done: v.done } }));
 
@@ -23,7 +26,7 @@ export function MyTasks() {
 }
 function TaskList({ list }: { list: MyTask[] }) {
   const me = useMe(), finish = useFinish();
-  return <ul>{list.map((x) => <li key={x.id} className="flex flex-wrap items-start justify-between gap-x-6 gap-y-3 border-t border-line py-4"><div className="min-w-0 flex-1 basis-60"><p className="font-medium">{x.title}</p>{x.details && <p className="mt-1 max-w-prose whitespace-pre-wrap text-muted">{x.details}</p>}<p className="mt-1 text-sm text-muted">{x.team}{x.assignedBy ? `, from ${x.assignedBy}` : ""}. {due(x.dueAt)}.</p>{!x.canFinish && !x.completedAt && <p className="mt-1 text-sm text-muted">Tell {x.assignedBy ?? "your team lead"} when it's finished. They mark it done.</p>}</div>
+  return <ul>{list.map((x) => <li key={x.id} className="flex flex-wrap items-start justify-between gap-x-6 gap-y-3 border-t border-line py-4"><div className="min-w-0 flex-1 basis-60"><p className="font-medium">{x.title}</p>{x.details && <p className="mt-1 max-w-prose whitespace-pre-wrap text-muted"><Details text={x.details} /></p>}<p className="mt-1 text-sm text-muted">{x.team}{x.assignedBy ? `, from ${x.assignedBy}` : ""}. {due(x.dueAt)}.</p>{!x.canFinish && !x.completedAt && <p className="mt-1 text-sm text-muted">Tell {x.assignedBy ?? "your team lead"} when it's finished. They mark it done.</p>}</div>
     <div className="flex items-center gap-3"><TaskState x={x} />{x.canFinish && !me.readOnly && <Button small kind={x.completedAt ? "quiet" : "plain"} aria-label={`${x.completedAt ? "Reopen" : "Mark done"}: ${x.title}`} busy={finish.isPending} onClick={() => finish.mutate({ id: x.id, done: !x.completedAt })}>{x.completedAt ? "Reopen" : "Mark done"}</Button>}</div></li>)}</ul>;
 }
 
@@ -31,7 +34,7 @@ function TaskList({ list }: { list: MyTask[] }) {
 export function TeamTasks() {
   const me = useMe(), u = me.user;
   const teams = [...me.subteams.filter((s) => s.active !== false && (u.isStaff || u.leadOf.includes(s.id))).map((s) => [`subteam/${s.id}`, s.name] as const), ...me.execTeams.filter((s) => u.execAssign.includes(s.id)).map((s) => [`exec/${s.id}`, `${s.name} (exec team)`] as const)];
-  const [pick, setPick] = useState(teams.find(([k]) => k === `subteam/${u.subteamId}`)?.[0] ?? teams[0]?.[0] ?? ""), q = useApi<Team>(pick ? `/tasks/team/${pick}` : null), [add, setAdd] = useState(false), [drop, setDrop] = useState<TeamTask | null>(null);
+  const [params] = useSearchParams(), asked = params.get("team"), [pick, setPick] = useState(teams.find(([k]) => k === asked)?.[0] ?? teams.find(([k]) => k === `subteam/${u.subteamId}`)?.[0] ?? teams[0]?.[0] ?? ""), q = useApi<Team>(pick ? `/tasks/team/${pick}` : null), [add, setAdd] = useState(false), [drop, setDrop] = useState<TeamTask | null>(null);
   const remove = useSend((id: string) => api(`/tasks/${id}`, { method: "DELETE" }), "Task removed."), exec = pick.startsWith("exec");
   return <Page title="Assign tasks" lead="Give work to people on your teams. They're notified, and it shows up under Tasks." actions={pick && !me.readOnly && <Button onClick={() => setAdd(true)}>New task</Button>}>
     {!pick ? <Empty>You don't run a team yet. A portal admin sets that on the roster.</Empty> : <>
@@ -47,7 +50,7 @@ const grouped = (l: TeamTask[]) => { const m = new Map<string, TeamTask[]>(); fo
 function TaskGroup({ g, onDrop }: { g: TeamTask[]; onDrop: (x: TeamTask) => void }) {
   const me = useMe(), finish = useFinish(), x = g[0]!, left = g.filter((y) => !y.completedAt), late = left.length > 0 && !!x.dueAt && x.dueAt < useNow();
   return <li className="border-t border-line"><details className="group"><summary className="flex cursor-pointer list-none flex-wrap items-baseline justify-between gap-x-6 gap-y-0.5 py-4 hover:text-brand-ink [&::-webkit-details-marker]:hidden"><span className="min-w-0 flex-1 basis-60"><span className="block font-medium">{x.title}</span><span className={late ? "text-sm font-medium text-bad" : "text-sm text-muted"}>{late ? "Was due " : "Due "}{x.dueAt ? fmt(x.dueAt) : "any time"}</span></span><span className="text-sm text-muted">{g.length === 1 ? `${x.name}${left.length ? "" : ", done"}` : `${g.length - left.length} of ${g.length} done`}<span aria-hidden className="ml-3 inline-block transition-transform group-open:rotate-90">&rsaquo;</span></span></summary>
-    {x.details && <p className="max-w-prose whitespace-pre-wrap pb-3 text-muted">{x.details}</p>}<ul className="pb-4">{[...left, ...g.filter((y) => y.completedAt)].map((y) => <li key={y.id} className="flex flex-wrap items-center gap-x-4 py-1"><span className="min-w-40 flex-1">{y.name}</span><TaskState x={y} />{!me.readOnly && <span className="flex">{y.canFinish && <Button small kind="quiet" aria-label={`${y.completedAt ? "Reopen" : "Mark done"}: ${y.title}, ${y.name}`} onClick={() => finish.mutate({ id: y.id, done: !y.completedAt })}>{y.completedAt ? "Reopen" : "Mark done"}</Button>}<Button small kind="quiet" aria-label={`Remove: ${y.title}, ${y.name}`} onClick={() => onDrop(y)}>Remove</Button></span>}</li>)}</ul></details></li>;
+    {x.details && <p className="max-w-prose whitespace-pre-wrap pb-3 text-muted"><Details text={x.details} /></p>}<ul className="pb-4">{[...left, ...g.filter((y) => y.completedAt)].map((y) => <li key={y.id} className="flex flex-wrap items-center gap-x-4 py-1"><span className="min-w-40 flex-1">{y.name}</span><TaskState x={y} />{!me.readOnly && <span className="flex">{y.canFinish && <Button small kind="quiet" aria-label={`${y.completedAt ? "Reopen" : "Mark done"}: ${y.title}, ${y.name}`} onClick={() => finish.mutate({ id: y.id, done: !y.completedAt })}>{y.completedAt ? "Reopen" : "Mark done"}</Button>}<Button small kind="quiet" aria-label={`Remove: ${y.title}, ${y.name}`} onClick={() => onDrop(y)}>Remove</Button></span>}</li>)}</ul></details></li>;
 }
 function TaskForm({ path, d, onClose }: { path: string; d: Team; onClose: () => void }) {
   const [v, set] = useState({ title: "", details: "", due: "" }), [who, setWho] = useState<string[]>([]), save = useSend(() => api(`/tasks/team/${path}`, { body: { title: v.title, details: v.details, memberIds: who, dueAt: v.due ? etToMs(v.due) : null } }), "Assigned. They've been notified.");

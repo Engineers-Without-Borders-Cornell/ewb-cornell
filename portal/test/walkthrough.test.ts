@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it } from "vitest";
-import { manage, places } from "../web/src/lib/nav.ts";
+import { manage, places, yours } from "../web/src/lib/nav.ts";
 import type { Me } from "../web/src/lib/types.ts";
 import { tours } from "../web/src/lib/cards.ts";
 import { chapters, guideFor, pageOf, roleOf, type Stop } from "../web/src/lib/walkthrough.ts";
@@ -12,7 +12,7 @@ const FIRST: Record<Stop["to"], (me: Me) => string | null> = {
   "/onboarding/team": () => "/onboarding/projects", "/onboarding/subteam": (me) => `/checklists?subteamId=${me.user.subteamId ?? me.subteams[0]!.id}`, "/grades": () => "/grades/me", "/development": () => "/development/me",
   "/lead/progress": () => "/progress", "/lead/slides": () => "/progress", "/lead/gbody": () => "/gbody", "/lead/present": () => "/meetings", "/lead/attendance": () => "/meetings", "/lead/review": () => "/review", "/lead/members": () => "/development", "/lead/scores": () => "/grades", "/lead/surveys": () => "/surveys",
   "/lead/tasks": (me) => (me.user.isLead || me.user.isStaff ? `/tasks/team/subteam/${me.user.leadOf[0] ?? me.subteams[0]!.id}` : `/tasks/team/exec/${me.user.execAssign[0]}`),
-  "/work?assign=1": (me) => `/deliverables/people/${me.user.leadOf[0] ?? me.subteams[0]!.id}`, "/work/plan": (me) => `/deliverables/plan/${me.user.readOf[0] ?? me.subteams[0]!.id}/2026-01-05`,
+  "/work?assign=1": (me) => (me.user.isLead || me.user.isStaff ? `/deliverables/people/${me.user.leadOf[0] ?? me.subteams[0]!.id}` : `/tasks/team/exec/${me.user.execAssign[0]}`), "/account": () => "/account", "/semester-form": () => "/semester-form", "/lead/info": () => "/member-info", "/work/plan": (me) => `/deliverables/plan/${me.user.readOf[0] ?? me.subteams[0]!.id}/2026-01-05`,
   "/admin/at-risk": () => "/attendance/at-risk", "/admin/roster": () => "/roster", "/admin/semester": () => "/me", "/admin/operations": () => "/operations", "/admin/audit": () => "/audit",
 };
 const meOf = async (who: string) => (await call(who, "GET", "/me")).body as Me, stops = (me: Me) => chapters(me).flatMap((c) => c.stops), words = (me: Me) => stops(me).flatMap((s) => s.steps).join("\n");
@@ -27,7 +27,7 @@ beforeAll(build);
 
 describe("the walkthrough", () => {
   it.each(WHO)("gives %s every page in their menu, once, with something to do on it", async (who) => {
-    const me = await meOf(who), all = stops(me), menu = [...places(me).flatMap((p) => p.tabs), ...manage(me).flatMap(([, l]) => l)].map(([to]) => to as string);
+    const me = await meOf(who), all = stops(me), menu = [...[...places(me), yours(me)].flatMap((p) => p.tabs), ...manage(me).flatMap(([, l]) => l)].map(([to]) => to as string);
     expect(all.map((s) => s.to as string).filter((x) => x !== "/checkin")).toEqual(menu);
     expect(new Set(all.map((s) => s.to)).size).toBe(all.length);
     for (const s of all) { expect(s.steps.length, s.to).toBeGreaterThan(0); expect([s.why, ...s.steps].join(" ")).not.toMatch(/undefined|NaN|\*\*\*|—/); }
