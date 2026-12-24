@@ -1,8 +1,8 @@
-import { IconBell, IconCalendarCheck, IconCertificate, IconChecklist, IconFileText, IconHome, IconLayoutDashboard, type Icon } from "@tabler/icons-react";
-import { Component, lazy, Suspense, useEffect, useMemo, useState } from "react";
+import { IconBell, IconLayoutDashboard } from "@tabler/icons-react";
+import { Component, lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { Link, Route, Routes, useLocation } from "react-router";
 import { fmt } from "@shared/time.ts";
-import { api, client, useApi, useSend } from "./lib/api.ts";
+import { api, client, prefetch, useApi, useSend } from "./lib/api.ts";
 import type { Me } from "./lib/types.ts";
 import { cx, Dialog, Field, Load, MeContext, Notice, Page, PlaceContext, Select, useMe } from "./lib/ui.tsx";
 import { CheckIn } from "./pages/checkin.tsx";
@@ -35,27 +35,34 @@ class Catch extends Component<{ children: React.ReactNode }, { failed: boolean }
 export function App() {
   const q = useApi<Me>("/me"), { pathname } = useLocation();
   const me = useMemo(() => (q.data ? { ...q.data, skew: q.data.now - Date.now() } : null), [q.data]);
+  // Remembers only that someone was signed in here, so the page can draw its frame while their details load.
+  useEffect(() => { if (me) localStorage.setItem("ewb-in", "1"); else if (q.error?.status === 401) localStorage.removeItem("ewb-in"); }, [!!me, q.error]);
+  // Once the first page is up, fetch the code for the everyday ones so they open at once.
+  useEffect(() => { if (me) { const t = setTimeout(() => { for (const f of [attendance, work, tasks, grades]) f().catch(() => {}); }, 1200); return () => clearTimeout(t); } }, [!!me]);
   const greet = me && <Welcome name={me.user.realName || me.user.name} greeting={me.user.greeting} isNew={me.user.isNew} />;
-  if (pathname === "/checkin") return <MeContext value={me}>{greet}{me ? <Shell><CheckIn /></Shell> : q.error?.status === 401 ? <CheckIn /> : <Load q={q}>{() => null}</Load>}</MeContext>;
+  if (pathname === "/checkin") return <MeContext value={me}>{me ? <Shell><CheckIn /></Shell> : q.error?.status === 401 ? <CheckIn /> : <Load q={q}>{() => null}</Load>}</MeContext>;
   if (q.error?.status === 401) return <Login />;
-  if (!me) return <div className="p-6"><Load q={q}>{() => null}</Load></div>;
+  if (!me) return q.error || localStorage.getItem("ewb-in") ? <Frame><Load q={q}>{() => null}</Load></Frame> : null;
   return <MeContext value={me}>{greet}<Suspense fallback={<div className="p-6"><Load q={{ error: null }}>{() => null}</Load></div>}><Routes>
     <Route path="/present/session/:id" element={<PresentSession />} /><Route path="/present/meeting/:subteam/:week" element={<PresentWeek />} /><Route path="/present/onboarding/:id" element={<PresentOnboarding />} />
     <Route path="*" element={<Shell><Catch key={pathname}><Suspense fallback={<Load q={{ error: null }}>{() => null}</Load>}><Routes><Route path="/" element={<Home />} /><Route path="/manage" element={<Manage />} />{R.map(([p, C]) => <Route key={p} path={p} element={<C />} />)}<Route path="*" element={<Page title="Page not found" lead="That link doesn't go anywhere."><Link className="link" to="/">Go to Home</Link></Page>} /></Routes></Suspense></Catch></Shell>} />
   </Routes></Suspense></MeContext>;
 }
 
+/** The header and an outline of the page, shown while the first request is on its way. */
+const Frame = ({ children }: { children: React.ReactNode }) => <><div className="border-b border-line"><div className="mx-auto flex h-16 max-w-5xl items-center px-5 sm:px-8 md:h-20"><img src="/logo.webp" alt="" width={360} height={216} className="h-11 w-auto md:h-14" /></div></div><div className="mx-auto max-w-5xl px-5 pt-12 sm:px-8 sm:pt-16">{children}</div></>;
+
 type Item = readonly [to: string, label: string, show: boolean];
 /** The five places a member goes. Anything that belongs together is a tab inside one of them. */
-const places = (me: Me): { label: string; icon: Icon; tabs: Item[] }[] => {
+const places = (me: Me): { label: string; data?: string; tabs: Item[] }[] => {
   const u = me.user, f = me.flags, own = !!u.memberId && !u.isAdvisor;
   return ([
-    { label: "Home", icon: IconHome, tabs: [["/", "Home", true]] },
-    { label: "Attendance", icon: IconCalendarCheck, tabs: [["/attendance", "Attendance", f.attendance && own]] },
-    { label: "Work", icon: IconFileText, tabs: [["/work", "Deliverables", f.deliverables], ["/tasks", "Tasks", f.development && own], ["/issues", "Issues", f.tickets && (u.subteamIds.length > 0 || u.seesAll || u.leadOf.length > 0 || u.readOf.length > 0)], ["/canvas", "Canvas", f.canvas]] },
-    { label: "Onboarding", icon: IconChecklist, tabs: [["/onboarding/team", "Team project", f.onboarding && u.canOnboard], ["/onboarding/subteam", "Subteam checklist", f.onboarding && u.canOnboard && (u.subteamIds.length > 0 || u.seesAll)]] },
-    { label: "Standing", icon: IconCertificate, tabs: [["/grades", "Standing", own], ["/development", "Development", f.development && own]] },
-  ] as { label: string; icon: Icon; tabs: Item[] }[]).map((p) => ({ ...p, tabs: p.tabs.filter((t) => t[2]) })).filter((p) => p.tabs.length);
+    { label: "Home", data: "/dashboard", tabs: [["/", "Home", true]] },
+    { label: "Attendance", data: "/attendance/me", tabs: [["/attendance", "Attendance", f.attendance && own]] },
+    { label: "Work", data: "/deliverables", tabs: [["/work", "Deliverables", f.deliverables], ["/tasks", "Tasks", f.development && own], ["/issues", "Issues", f.tickets && (u.subteamIds.length > 0 || u.seesAll || u.leadOf.length > 0 || u.readOf.length > 0)], ["/canvas", "Canvas", f.canvas]] },
+    { label: "Onboarding", tabs: [["/onboarding/team", "Team project", f.onboarding && u.canOnboard], ["/onboarding/subteam", "Subteam checklist", f.onboarding && u.canOnboard && (u.subteamIds.length > 0 || u.seesAll)]] },
+    { label: "Standing", tabs: [["/grades", "Standing", own], ["/development", "Development", f.development && own]] },
+  ] as { label: string; data?: string; tabs: Item[] }[]).map((p) => ({ ...p, tabs: p.tabs.filter((t) => t[2]) })).filter((p) => p.tabs.length);
 };
 /** What leads, E-Board and admins run. Listed on one page so it never crowds the menu. */
 const manage = (me: Me) => {
@@ -74,7 +81,7 @@ function Manage() {
 }
 
 function Shell({ children }: { children: React.ReactNode }) {
-  const me = useMe(), u = me.user, [account, setAccount] = useState(false), [demo, setDemo] = useState(false), { pathname } = useLocation();
+  const me = useMe(), u = me.user, [account, setAccount] = useState(false), [demo, setDemo] = useState(false), [menu, setMenu] = useState(false), { pathname } = useLocation();
   const all = places(me), runs = manage(me).length > 0, up = UP.find(([re]) => re.test(pathname)), managing = pathname === "/manage" || up?.[1] === "/manage" || pathname.startsWith("/lead/"), here = managing ? undefined : all.find((p) => p.tabs.some((t) => at(pathname, t[0])) || (p.label === "Attendance" && pathname === "/checkin"));
   const leave = useSend(() => api("/demo", { body: { memberId: null } }), "You're back in the live portal.");
   useEffect(() => { scrollTo(0, 0); }, [pathname]);
@@ -84,15 +91,26 @@ function Shell({ children }: { children: React.ReactNode }) {
     {u.demo && <div className="bg-ink text-sm text-white"><div className={cx(wrap, "flex items-center gap-4")}><p className="min-w-0 flex-1 truncate"><b>Demo</b> as {u.name}<span className="hidden sm:inline">{u.title ? `, ${u.title}` : ""}. It's {fmt(me.now, { weekday: "long", month: "long", day: "numeric" })}, and everyone here is invented.</span></p><button className="min-h-11 shrink-0 underline underline-offset-4" onClick={() => setDemo(true)}>Switch</button><button className="min-h-11 shrink-0 underline underline-offset-4" onClick={() => leave.mutate()}>Leave</button></div></div>}
     <header className="sticky top-0 z-20 border-b border-line bg-page"><div className={cx(wrap, "flex h-16 items-center gap-8 md:h-20")}>
       <Link to="/" aria-label="Member Portal home" className="flex shrink-0 items-center gap-3.5"><img src="/logo.webp" alt="" width={360} height={216} className="h-11 w-auto md:h-14" /><span aria-hidden className="hidden h-8 w-px bg-line lg:block" /><span className="hidden font-display text-[1.3rem] leading-none text-ink lg:block">Member Portal</span></Link>
-      <nav aria-label="Main" className="hidden self-stretch md:flex md:gap-7">{all.map((p) => <Link key={p.label} to={p.tabs[0]![0]} aria-current={p === here ? "page" : undefined} className={cx("inline-flex items-center border-b-2 pt-0.5 text-[0.9375rem] transition-colors", p === here ? "border-brand font-medium text-ink" : "border-transparent text-muted hover:text-ink")}>{p.label}</Link>)}</nav>
-      <div className="ml-auto flex items-center gap-1">{runs && <Link to="/manage" aria-current={managing ? "page" : undefined} aria-label="Manage" className={cx("mr-2 inline-flex h-10 items-center gap-2 rounded-lg border px-3 text-sm font-medium transition-colors sm:px-3.5", managing ? "border-brand-ink bg-brand-soft text-brand-ink" : "border-line-strong/50 bg-white text-ink hover:border-brand-ink hover:text-brand-ink")}><IconLayoutDashboard size={18} stroke={1.75} aria-hidden /><span className="hidden sm:inline">Manage</span></Link>}<Bell /><button className="grid size-11 place-items-center rounded-full" aria-label="Your account" onClick={() => setAccount(true)}><span className="grid size-9 place-items-center rounded-full bg-brand-ink text-xs font-semibold tracking-wide text-white ring-brand/35 ring-offset-2 ring-offset-page transition-shadow hover:ring-2" aria-hidden>{u.name.split(" ").map((x) => x[0]).slice(0, 2).join("")}</span></button></div></div></header>
+      <nav aria-label="Main" className="hidden self-stretch md:flex md:gap-7">{all.map((p) => <Link key={p.label} to={p.tabs[0]![0]} onPointerEnter={() => p.data && prefetch(p.data)} aria-current={p === here ? "page" : undefined} className={cx("inline-flex items-center border-b-2 pt-0.5 text-[0.9375rem] transition-colors", p === here ? "border-brand font-medium text-ink" : "border-transparent text-muted hover:text-ink")}>{p.label}</Link>)}</nav>
+      <div className="ml-auto flex items-center gap-1">{runs && <Link to="/manage" aria-current={managing ? "page" : undefined} aria-label="Manage" className={cx("mr-2 hidden h-10 items-center gap-2 rounded-lg border px-3.5 text-sm font-medium transition-colors md:inline-flex", managing ? "border-brand-ink bg-brand-soft text-brand-ink" : "border-line-strong/50 bg-white text-ink hover:border-brand-ink hover:text-brand-ink")}><IconLayoutDashboard size={18} stroke={1.75} aria-hidden />Manage</Link>}<Bell /><button className="-mr-3 min-h-11 px-3 text-[0.9375rem] font-medium md:hidden" aria-haspopup="dialog" onClick={() => setMenu(true)}>Menu</button><button className="hidden size-11 place-items-center rounded-full md:grid" aria-label="Your account" onClick={() => setAccount(true)}><span className="grid size-9 place-items-center rounded-full bg-brand-ink text-xs font-semibold tracking-wide text-white ring-brand/35 ring-offset-2 ring-offset-page transition-shadow hover:ring-2" aria-hidden>{u.name.split(" ").map((x) => x[0]).slice(0, 2).join("")}</span></button></div></div></header>
     {me.readOnly && <p className="bg-warn-soft py-2 text-sm text-warn"><span className={cx(wrap, "block")}>{me.semester.name} is archived, so nothing here can be changed.</span></p>}
-    <main id="main" className={cx(wrap, "flex-1 pb-32 pt-8 md:pb-24 sm:pt-12")}>
+    <main id="main" className={cx(wrap, "flex-1 pb-24 pt-8 sm:pt-12")}>
       {up ? <Link to={up[1]} className="-mt-3 mb-5 inline-flex min-h-11 items-center text-sm text-muted hover:text-ink"><span aria-hidden className="mr-1.5">&larr;</span>{up[2]}</Link>
         : null}
       <PlaceContext value={!up && here && here.tabs.length > 1 ? { label: here.label, tabs: <nav aria-label={here.label} className="mt-4 flex gap-6">{here.tabs.map(([to, label]) => <Link key={to} to={to} aria-current={at(pathname, to) ? "page" : undefined} className={top(at(pathname, to))}>{label}</Link>)}</nav> } : null}>{children}</PlaceContext></main>
-    <nav aria-label="Main" className="fixed inset-x-0 bottom-0 z-20 border-t border-line bg-page pb-[env(safe-area-inset-bottom)] md:hidden"><ul className="flex">{all.map((p) => { const on = p === here, I = p.icon; return <li key={p.label} className="flex-1"><Link to={p.tabs[0]![0]} aria-current={on ? "page" : undefined} className={cx("flex min-h-15 flex-col items-center justify-center gap-0.5 text-[12px]", on ? "font-medium text-brand-ink" : "text-muted")}><I size={22} stroke={on ? 2 : 1.6} aria-hidden />{p.label}</Link></li>; })}</ul></nav>
+    {menu && <Menu all={all} here={here?.label} runs={runs} managing={managing} onClose={() => setMenu(false)} onAccount={() => { setMenu(false); setAccount(true); }} />}
     {account && <Account onClose={() => setAccount(false)} onDemo={() => { setAccount(false); setDemo(true); }} />}{demo && <DemoPicker onClose={() => setDemo(false)} />}</div>;
+}
+
+/** The phone menu: a full page of words, so it reads like the rest of the portal and leaves the screen clear the rest of the time. */
+function Menu({ all, here, runs, managing, onClose, onAccount }: { all: ReturnType<typeof places>; here?: string; runs: boolean; managing: boolean; onClose: () => void; onAccount: () => void }) {
+  const me = useMe(), ref = useRef<HTMLDialogElement>(null);
+  useEffect(() => { const d = ref.current!, wide = matchMedia("(width >= 48rem)"); if (!d.open) d.showModal(); wide.addEventListener("change", onClose); return () => { wide.removeEventListener("change", onClose); d.close(); }; }, []);
+  const rows = [...all.map((p) => ({ label: p.label, to: p.tabs[0]![0], on: p.label === here, data: p.data })), ...(runs ? [{ label: "Manage", to: "/manage", on: managing, data: undefined }] : [])];
+  return <dialog ref={ref} aria-label="Menu" onCancel={(e) => { e.preventDefault(); onClose(); }} className="menu m-0 h-dvh max-h-none w-full max-w-none bg-page p-0 text-ink"><div className="flex min-h-full flex-col px-5 pb-[max(1.25rem,env(safe-area-inset-bottom))]">
+    <div className="flex h-16 shrink-0 items-center justify-between"><img src="/logo.webp" alt="" width={360} height={216} className="h-11 w-auto" /><button className="-mr-3 min-h-11 px-3 text-[0.9375rem] font-medium" onClick={onClose}>Close</button></div>
+    <nav aria-label="Main" className="my-auto py-8"><ul>{rows.map((r, i) => <li key={r.label} className="menu-row" style={{ animationDelay: `${i * 28}ms` }}><Link to={r.to} onClick={onClose} onPointerDown={() => r.data && prefetch(r.data)} aria-current={r.on ? "page" : undefined} className={cx("flex min-h-15 items-center font-display text-[2.5rem] leading-none tracking-[-0.018em] active:text-brand-ink", r.on && "text-brand-ink")}>{r.label}</Link></li>)}</ul></nav>
+    <button className="flex min-h-14 items-center justify-between gap-4 border-t border-line pt-3 text-left" onClick={onAccount}><span className="min-w-0 truncate font-medium">{me.user.name}</span><span className="shrink-0 text-sm text-muted">Account</span></button></div></dialog>;
 }
 
 function Account({ onClose, onDemo }: { onClose: () => void; onDemo: () => void }) {
@@ -103,7 +121,7 @@ function Account({ onClose, onDemo }: { onClose: () => void; onDemo: () => void 
     {u.canDemo && <button className={row} onClick={onDemo}>{u.demo ? "Switch demo person" : "Open demo mode"}</button>}
     <a className={row} href="https://ewbcornell.org">Go to ewbcornell.org</a>
     <a className={row} href="https://ewbcornell.org/privacy/">How the portal uses your information</a>
-    <button className={row} onClick={async () => { await api("/auth/logout", { method: "POST" }).catch(() => {}); client.clear(); location.href = u.demo || import.meta.env.DEV ? "/" : "https://ewbcornell.org/login/"; }}>Sign out</button></Dialog>;
+    <button className={row} onClick={async () => { await api("/auth/logout", { method: "POST" }).catch(() => {}); client.clear(); localStorage.removeItem("ewb-in"); location.href = u.demo || import.meta.env.DEV ? "/" : "https://ewbcornell.org/login/"; }}>Sign out</button></Dialog>;
 }
 
 function Bell() {

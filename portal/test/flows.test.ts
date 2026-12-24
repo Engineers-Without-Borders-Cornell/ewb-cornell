@@ -114,6 +114,24 @@ describe("closing a session", () => {
   });
 });
 
+describe("attendance filled in by hand", () => {
+  it("works when nobody ran check-in, and logs each person", async () => {
+    await db.insert(t.meetings).values(meetingRow("forgot", { ...past(2), kind: "subteam", subteamId: "s1" }));
+    const put = (marks: [string, string][]) => call("lead1", "PUT", "/meetings/forgot/attendance", { marks: marks.map(([memberId, status]) => ({ memberId, status })), note: "forgot to run it" });
+    expect((await put([["ann", "present"], ["lead1", "present"]])).status).toBe(403); expect(await records("forgot")).toHaveLength(0);
+    expect((await put([["cat", "present"]])).status).toBe(400);
+    expect((await put([["ann", "present"], ["bob", "late"]])).body.changed).toBe(2);
+    expect([await status("forgot", "ann"), await status("forgot", "bob"), await status("forgot", "lead1b"), await status("forgot", "lead1")]).toEqual(["present", "late", "absent", "absent"]);
+    expect((await put([["ann", "present"], ["bob", "excused"]])).body.changed).toBe(1);
+    const log = (await call("root", "GET", "/audit?action=attendance")).body.filter((x: { entityId: string }) => x.entityId === "forgot");
+    expect(log).toHaveLength(4); expect(log[0]).toMatchObject({ actorName: "lead1", subjectMemberId: "bob", before: { status: "late" }, after: { status: "excused" }, note: "forgot to run it" });
+  });
+  it("isn't open before the meeting", async () => {
+    await db.insert(t.meetings).values(meetingRow("later", { kind: "subteam", subteamId: "s1", startsAt: now + DAY, endsAt: now + DAY + HOUR }));
+    expect((await call("lead1", "PUT", "/meetings/later/attendance", { marks: [], note: "x" })).status).toBe(409);
+  });
+});
+
 describe("G-Body make-up forms", () => {
   it("only restores the absence when E-Board says so", async () => {
     const form = { reason: "bus broke down", breakoutResponse: "my take", questions: "" };

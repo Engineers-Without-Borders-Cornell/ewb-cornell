@@ -122,6 +122,10 @@ Sign in to the portal, open **Roster**, and import the roster CSV. After that, a
 
 Check the semester's dates and the G-Body calendar in **Semester settings** and **Meetings** before the first meeting. Run through a check-in with two or three phones before relying on it with sixty.
 
+If nobody ran check-in, whoever runs that meeting can open it under **Manage, Meetings** and choose **Take attendance** or **Edit attendance**. It needs a reason, nobody can mark themselves, anyone left blank in a past meeting is marked absent, and every change goes in the audit log.
+
+The Worker is placed next to the database (`placement` in `wrangler.jsonc`), because each page asks the database several questions. Moving the database means changing that too.
+
 ### Optional: email and Slack
 
 Notifications always appear in the portal. To send them elsewhere too, set `SLACK_WEBHOOK_URL`, or `EMAIL_API_KEY` and `EMAIL_FROM` (a [Resend](https://resend.com) account), with `wrangler secret put`, then turn them on in **Semester settings**. Messages carry counts, never names or grades.

@@ -9,6 +9,7 @@
   <meta name="description" content="Sign-in for current members of Engineers Without Borders at Cornell.">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="preconnect" href="https://ewb-portal.ewbcornell.workers.dev">
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@tabler/icons-webfont@3.6.0/dist/tabler-icons.min.css">
   <link rel="stylesheet" href="../css/style.css?v=131">
   <link rel="stylesheet" href="../css/pages.css?v=125">
@@ -17,12 +18,14 @@
   <style>
     /* Gambarino is a free Fontshare font, the same one the member portal uses. */
     @font-face { font-family: "Gambarino"; font-display: swap; src: url("https://cdn.fontshare.com/wf/ZINX7PW4XMYISLZAZKYY4QHYYHYNPKAV/Z54IGKTR4PBLA5KTYL3IDQZHFQPJJVNZ/6KBHT5NXCZVM6GHTPKGIR6DXZLQAYIFK.woff2") format("woff2"); }
-    .login { min-height: 88dvh; display: flex; align-items: center; padding: calc(var(--nav-h) + 48px) 0 88px; }
-    .login-in { max-width: 30rem; }
-    .login h1 { font-family: "Gambarino", "Iowan Old Style", Georgia, serif; font-weight: 400; font-size: clamp(2.75rem, 8vw, 4rem); line-height: 1; letter-spacing: -0.02em; color: var(--ink); }
-    .login-btn { display: flex; align-items: center; justify-content: center; gap: 10px; width: 100%; min-height: 52px; margin-top: 32px; padding: 0 20px; border-radius: 10px; background: var(--accent-solid); color: #fff !important; font: inherit; font-weight: 600; text-decoration: none !important; transition: background .18s ease !important; }
-    .login-btn .ti { font-size: 1.2em; }
-    @media (hover: hover) { .login-btn:hover { background: var(--accent-hover); } }
+    /* One centered column, matching the portal's sign-in page. The photo gives way on short screens so the button stays in view. */
+    .login { min-height: 100dvh; display: grid; place-items: center; padding: calc(var(--nav-h) + 32px) 20px 56px; text-align: center; }
+    .login-in { display: flex; flex-direction: column; align-items: center; width: 100%; }
+    .login-photo { display: block; width: min(100%, 36rem, 62dvh); min-width: 15rem; height: auto; aspect-ratio: 1900 / 1266; border-radius: 12px; background: var(--line, #DDE4EF); }
+    .login h1 { margin-top: 36px; font-family: "Gambarino", "Iowan Old Style", Georgia, serif; font-weight: 400; font-size: clamp(2.5rem, 7vw, 3.25rem); line-height: 1; letter-spacing: -0.018em; color: var(--ink); }
+    .login-btn { display: inline-flex; align-items: center; justify-content: center; width: 100%; max-width: 20rem; min-height: 48px; margin-top: 24px; padding: 0 20px; border: 1px solid #8492A8; border-radius: 10px; background: #fff; color: #14253B !important; font: inherit; font-weight: 500; text-decoration: none !important; transition: border-color .15s ease, scale .15s ease !important; }
+    .login-btn:active { scale: .98; }
+    @media (hover: hover) { .login-btn:hover { border-color: #14253B; } }
   </style>
   <link rel="icon" href="/favicon.ico" sizes="any">
   <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32x32.png">
@@ -59,11 +62,10 @@
 </nav>
 
 <main class="login">
-  <div class="container">
-    <div class="login-in">
-      <h1>Member Login</h1>
-      <a class="login-btn" href="https://ewb-portal.ewbcornell.workers.dev/"><i class="ti ti-lock" aria-hidden="true"></i>Sign in with your Cornell account</a>
-    </div>
+  <div class="login-in">
+    <img class="login-photo" src="../assets/img/thumbs/full-team-1100.webp" srcset="../assets/img/thumbs/full-team-800.webp 800w, ../assets/img/thumbs/full-team-1100.webp 1100w" sizes="(max-width: 620px) calc(100vw - 40px), 576px" width="1900" height="1266" fetchpriority="high" alt="The EWB Cornell chapter together on the Duffield Hall stairs">
+    <h1>Member Login</h1>
+    <a class="login-btn" href="https://ewb-portal.ewbcornell.workers.dev/">Sign in with your Cornell account</a>
   </div>
 </main>
 

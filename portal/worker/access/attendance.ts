@@ -177,7 +177,8 @@ export async function checkIn(c: Ctx, v: CheckInVia) {
     c.db.select({ id: R.id }).from(R).where(and(eq(R.meetingId, m.id), eq(R.deviceHash, deviceHash), ne(R.memberId, memberId))),
   ]);
   if (!expected.length) throw bad(`You aren't on the list for ${m.title}. If that's wrong, ask whoever is running it.`);
-  const done = (s: AttendanceStatus, already: boolean) => ({ name: c.user.name, meeting: m.title, status: s, already, at: existing?.at ?? c.now });
+  const [team] = m.subteamId ? await c.db.select({ name: t.subteams.name }).from(t.subteams).where(eq(t.subteams.id, m.subteamId)) : m.execTeamId ? await c.db.select({ name: t.execTeams.name }).from(t.execTeams).where(eq(t.execTeams.id, m.execTeamId)) : [];
+  const done = (s: AttendanceStatus, already: boolean) => ({ name: c.user.name, meeting: m.title, kind: m.kind, team: team?.name ?? null, status: s, already, at: existing?.at ?? c.now });
   if (existing && (existing.source === "manual" || existing.status === "present" || existing.status === "late")) return done(existing.status, true);
 
   let geofencePass: boolean | null = null;
@@ -247,8 +248,41 @@ export async function markAttendance(c: Ctx, meetingId: string, memberId: string
   const set = { status: v.status, note: v.note, source: "manual" as const, flagged: false, at: was?.at ?? c.now };
   await runAll(c.db, [
     c.db.insert(R).values({ id: newId(c.now), meetingId, memberId, ...set }).onConflictDoUpdate({ target: [R.meetingId, R.memberId], set }),
-    audit(c, { action: "attendance.override", entityType: "attendance", entityId: meetingId, subject: memberId, before: was ? { status: was.status, source: was.source, flagReason: was.flagReason } : null, after: { status: v.status }, note: v.note }),
+    audit(c, { action: "attendance.override", entityType: "attendance", entityId: meetingId, subject: memberId, before: was ? { status: was.status, source: was.source, flagReason: was.flagReason } : null, after: { meeting: m.title, status: v.status }, note: v.note }),
   ]);
+}
+
+/**
+ * Attendance filled in by hand, for when nobody ran check-in. Every changed person gets their own audit entry.
+ * After the meeting, anyone expected and left blank becomes absent, the same as when check-in closes on its own.
+ */
+export async function saveAttendance(c: Ctx, meetingId: string, v: { marks: { memberId: string; status: AttendanceStatus }[]; note: string }) {
+  const m = await getRunnable(c, meetingId), past = c.now >= m.endsAt;
+  if (m.cancelled) throw conflict("This meeting is cancelled.");
+  if (c.now < m.startsAt - c.semester.settings.attendance.opensBeforeMin * MIN) throw conflict("This meeting hasn't started yet.");
+  const marks = new Map(v.marks.map((x) => [x.memberId, x.status]));
+  if ([...marks.keys()].some((id) => !canDecide(approver(c.user), m, id))) throw forbidden("You can't change your own attendance. Ask a co-lead or an admin.");
+  const [people, records, [session]] = await c.db.batch([
+    c.db.select({ id: t.members.id }).from(t.members).where(audience(m, "9999-12-31")),
+    c.db.select().from(R).where(eq(R.meetingId, m.id)),
+    c.db.select().from(t.attendanceSessions).where(eq(t.attendanceSessions.meetingId, m.id)),
+  ]);
+  const expected = new Set(people.map((p) => p.id)), was = new Map(records.map((r) => [r.memberId, r]));
+  if ([...marks.keys()].some((id) => !expected.has(id))) throw bad("Someone on that list isn't expected at this meeting. Reload the page and try again.");
+  const changed = [...marks].filter(([id, status]) => was.get(id)?.status !== status || was.get(id)?.flagged);
+  await runAll(c.db, [
+    past && !session && c.db.insert(t.attendanceSessions).values({ id: newId(c.now), meetingId: m.id, openedBy: c.user.realPersonId, openedAt: c.now, closesAt: m.endsAt }).onConflictDoNothing(),
+    past && !session && audit(c, { action: "attendance.by_hand", entityType: "attendance", entityId: m.id, after: { meeting: m.title }, note: v.note }),
+    ...changed.flatMap(([memberId, status]) => {
+      const old = was.get(memberId), set = { status, note: v.note, source: "manual" as const, flagged: false, at: old?.at ?? c.now };
+      return [
+        c.db.insert(R).values({ id: newId(c.now), meetingId: m.id, memberId, ...set }).onConflictDoUpdate({ target: [R.meetingId, R.memberId], set }),
+        audit(c, { action: "attendance.override", entityType: "attendance", entityId: m.id, subject: memberId, before: old ? { status: old.status, source: old.source, flagReason: old.flagReason } : null, after: { meeting: m.title, status }, note: v.note }),
+      ];
+    }),
+  ]);
+  if (past) await finalize(c.db, m, c.semester.settings.attendance.limits[m.kind], c.now);
+  return { changed: changed.length };
 }
 
 /* ---------- Summaries ---------- */

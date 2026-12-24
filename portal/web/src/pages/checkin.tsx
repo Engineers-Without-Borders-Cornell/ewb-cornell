@@ -1,13 +1,13 @@
-import { IconCircleCheckFilled, IconClock } from "@tabler/icons-react";
 import { useEffect, useRef, useState } from "react";
-import { Link, useSearchParams } from "react-router";
-import type { AttendanceStatus } from "@shared/enums.ts";
+import { useSearchParams } from "react-router";
+import type { AttendanceStatus, MeetingKind } from "@shared/enums.ts";
 import { fmt } from "@shared/time.ts";
 import { api, client } from "../lib/api.ts";
-import { Button, cx, Field, Notice, Page, useMe } from "../lib/ui.tsx";
+import { Button, Field, LinkButton, Notice, Page, STATUS, StatusBadge, useMe } from "../lib/ui.tsx";
+import { Arrived, skipGreeting } from "../lib/welcome.tsx";
 import { Login } from "./login.tsx";
 
-interface Done { name: string; meeting: string; status: AttendanceStatus; already: boolean; at: number }
+interface Done { name: string; meeting: string; kind: MeetingKind; team: string | null; status: AttendanceStatus; already: boolean; at: number }
 const locate = () => new Promise<{ lat: number; lng: number } | null>((ok) => { if (!navigator.geolocation) return ok(null); navigator.geolocation.getCurrentPosition((p) => ok({ lat: p.coords.latitude, lng: p.coords.longitude }), () => ok(null), { enableHighAccuracy: true, timeout: 10_000 }); });
 
 export function CheckIn() {
@@ -18,6 +18,7 @@ export function CheckIn() {
     try { setDone(await api<Done>("/checkin/confirm", { body: { ...(typed ? { code: typed } : {}), ...(me.flags.geofence ? { location: await locate() } : {}) } })); setQ({}, { replace: true }); client.invalidateQueries(); }
     catch (e) { setErr((e as Error).message); setQ({}, { replace: true }); } finally { setBusy(false); }
   }
+  useEffect(() => { if (me) skipGreeting(); }, [!!me]);
   // The scan is claimed first, signed in or not. That holds the spot until the meeting ends.
   useEffect(() => {
     if (!token || ran.current === token) return;
@@ -28,9 +29,8 @@ export function CheckIn() {
 
   if (!me) return token ? <p role="status" className="p-8 text-center text-muted">Reading the code…</p> : <><Login held={held ?? undefined} />{err && <div className="fixed inset-x-4 top-4 mx-auto max-w-sm"><Notice tone="bad">{err}</Notice></div>}</>;
   if (done) {
-    const late = done.status === "late", ok = late || done.status === "present";
-    return <div role="status" className={cx("mx-auto max-w-md rounded-2xl p-8 text-center text-white", !ok ? "bg-muted" : late ? "bg-warn" : "bg-good")}>{late ? <IconClock size={96} className="mx-auto" aria-hidden /> : <IconCircleCheckFilled size={96} className="mx-auto" aria-hidden />}
-      <p className="mt-4 font-display text-4xl leading-tight">{!ok ? `Marked ${done.status}` : done.already ? "You're already checked in" : late ? "Checked in, late" : "You're checked in"}</p><p className="mt-3 text-xl">{done.name}</p><p className="text-lg">{done.meeting}</p><p className="mt-1">{fmt(done.at)}</p><Link to="/" className="mt-6 inline-block font-semibold underline">Go to Home</Link></div>;
+    const ok = done.status === "late" || done.status === "present";
+    return <>{ok && !done.already && <Arrived {...done} />}<Page title={!ok ? `Marked ${STATUS[done.status].label.toLowerCase()}` : done.already ? "You're already checked in" : "You're checked in"}><div role="status" className="border-t border-line pt-5"><p className="text-lg font-medium">{done.meeting}</p><p className="text-muted">{done.name}, {fmt(done.at)}</p><p className="mt-2"><StatusBadge s={done.status} /></p></div><LinkButton to="/">Go to Home</LinkButton></Page></>;
   }
   return <Page title="Check in" lead="Point your phone's camera at the code on the screen. Or type the six characters shown beside it.">
     {err && <Notice tone="bad" title="Not checked in">{err}</Notice>}

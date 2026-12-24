@@ -1,4 +1,4 @@
-import { and, eq, gt, isNull, lt, sql } from "drizzle-orm";
+import { eq, lt, sql } from "drizzle-orm";
 import { DAY } from "../../shared/time.ts";
 import { openDb } from "../db/index.ts";
 import * as t from "../db/schema.ts";
@@ -36,7 +36,7 @@ export async function startSession(env: Env, by: { email: string } | { personId:
   if (!p) return null;
   const token = randomToken();
   const row = { id: newId(now), tokenHash: await sha256(token), personId: p.id, createdAt: now, refreshedAt: now, expiresAt: now + SESSION_DAYS * DAY, revokedAt: null, viewSemesterId: null, demoMemberId: null };
-  if (!(await loadContext(env, row, now))) return null;
+  if (!(await loadContext(env, { fresh: row }, now))) return null;
   await db.insert(t.sessions).values(row);
   return sign(env.SESSION_KEY, token);
 }
@@ -44,14 +44,12 @@ export async function startSession(env: Env, by: { email: string } | { personId:
 export async function readSession(env: Env, cookie: string | undefined, now: number): Promise<{ ctx: Ctx; refreshed: boolean } | null> {
   const token = await unsign(env.SESSION_KEY, cookie);
   if (!token) return null;
-  const db = openDb(env.DB);
-  const [s] = await db.select().from(t.sessions).where(and(eq(t.sessions.tokenHash, await sha256(token)), isNull(t.sessions.revokedAt), gt(t.sessions.expiresAt, now)));
-  if (!s) return null;
-  const ctx = await loadContext(env, s, now);
-  if (!ctx) return null;
+  const found = await loadContext(env, { tokenHash: await sha256(token) }, now);
+  if (!found) return null;
+  const { ctx, session: s } = found;
   // Sliding expiry, written at most once a day to save D1 writes.
   const refreshed = now - s.refreshedAt > DAY;
-  if (refreshed) await db.update(t.sessions).set({ refreshedAt: now, expiresAt: now + SESSION_DAYS * DAY }).where(eq(t.sessions.id, s.id));
+  if (refreshed) await openDb(env.DB).update(t.sessions).set({ refreshedAt: now, expiresAt: now + SESSION_DAYS * DAY }).where(eq(t.sessions.id, s.id));
   return { ctx, refreshed };
 }
 export const endSession = (c: Ctx) => c.db.update(t.sessions).set({ revokedAt: c.now }).where(eq(t.sessions.id, c.user.sessionId));

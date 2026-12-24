@@ -25,6 +25,7 @@ export const attendanceRoutes = new Hono<App>()
   .post("/meetings/:id/session", async (c) => c.json(await A.openSession(c.var.ctx, c.req.param("id"))))
   .get("/meetings/:id/roster", async (c) => c.json(await A.meetingRoster(c.var.ctx, c.req.param("id"))))
   .put("/meetings/:id/attendance/:memberId", async (c) => { await A.markAttendance(c.var.ctx, c.req.param("id"), c.req.param("memberId"), await body(c, z.object({ status: z.enum(ATTENDANCE).exclude(["pending"]), note: zReq(500) }))); return c.json({ ok: true }); })
+  .put("/meetings/:id/attendance", async (c) => c.json(await A.saveAttendance(c.var.ctx, c.req.param("id"), await body(c, z.object({ marks: z.array(z.object({ memberId: zId, status: z.enum(ATTENDANCE).exclude(["pending"]) })).max(300), note: zReq(500) })))))
   .put("/meetings/:id/makeup", async (c) => c.json(await A.submitMakeup(c.var.ctx, c.req.param("id"), await body(c, z.object({ reason: zReq(2000), breakoutResponse: zReq(5000), questions: zText(2000).nullish() })))))
   .get("/sessions/:id/live", async (c) => c.json(await A.liveSession(c.var.ctx, c.req.param("id"), true)))
   .post("/checkin/confirm", async (c) => {

@@ -1,4 +1,4 @@
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, gt, isNull, sql } from "drizzle-orm";
 import type { Flag, Role } from "../../shared/enums.ts";
 import { FLAG_DEFAULTS } from "../../shared/enums.ts";
 import { demoClock, etDate } from "../../shared/time.ts";
@@ -44,12 +44,7 @@ export const runsOnboarding = (u: User) => isBoard(u) || isLead(u);
 export const canOnboard = (u: User) => u.isNew || u.isAdvisor || runsOnboarding(u);
 
 type SessionRow = typeof t.sessions.$inferSelect;
-
-async function identities(db: Db, personId: string) {
-  return db.select({ m: t.members, role: t.memberRoles.role, scopeId: t.memberRoles.scopeId })
-    .from(t.members).leftJoin(t.memberRoles, eq(t.memberRoles.memberId, t.members.id)).where(eq(t.members.personId, personId));
-}
-type Rows = Awaited<ReturnType<typeof identities>>;
+type Rows = { m: typeof t.members.$inferSelect; role: Role | null; scopeId: string | null }[];
 const pick = (rows: Rows, semesterId: string) => {
   const r = rows.filter((x) => x.m.semesterId === semesterId);
   const has = (role: Role) => r.some((x) => x.role === role);
@@ -57,18 +52,29 @@ const pick = (rows: Rows, semesterId: string) => {
   return { member: r[0]?.m ?? null, eboard: has("eboard"), advisor: has("advisor"), leadOf: scopes("subteam_lead"), execLeadOf: scopes("exec_lead") };
 };
 
-/** Turns a session into a user with a semester and a scope. Null means "not on the roster". */
-export async function loadContext(env: Env, s: SessionRow, now: number): Promise<Ctx | null> {
-  const db = openDb(env.DB);
-  const [people, grants, sems, rows] = await db.batch([
-    db.select().from(t.people).where(eq(t.people.id, s.personId)),
-    db.select().from(t.adminGrants).where(eq(t.adminGrants.personId, s.personId)),
+/**
+ * Turns a session into a user with a semester and a scope. Null means "not signed in" or "not on the roster".
+ * This runs on every request, so it is one round trip to the database. A session that expired or was signed out matches no row.
+ */
+export async function loadContext(env: Env, key: { tokenHash: string } | { fresh: SessionRow }, now: number): Promise<{ ctx: Ctx; session: SessionRow } | null> {
+  const db = openDb(env.DB), S = t.sessions, live = "tokenHash" in key ? and(eq(S.tokenHash, key.tokenHash), isNull(S.revokedAt), gt(S.expiresAt, now))! : sql`0`;
+  const me = "fresh" in key ? sql`${key.fresh.personId}` : sql`(select ${S.personId} from ${S} where ${live})`;
+  const persona = "fresh" in key ? sql`${key.fresh.demoMemberId}` : sql`(select ${S.demoMemberId} from ${S} where ${live})`;
+  const [found, people, grants, sems, rows, demoRows, flagRows, extraRows] = await db.batch([
+    db.select().from(S).where(live),
+    db.select().from(t.people).where(eq(t.people.id, me)),
+    db.select().from(t.adminGrants).where(eq(t.adminGrants.personId, me)),
     db.select().from(t.semesters),
     db.select({ m: t.members, role: t.memberRoles.role, scopeId: t.memberRoles.scopeId }).from(t.members)
-      .leftJoin(t.memberRoles, eq(t.memberRoles.memberId, t.members.id)).where(eq(t.members.personId, s.personId)),
+      .leftJoin(t.memberRoles, eq(t.memberRoles.memberId, t.members.id)).where(eq(t.members.personId, me)),
+    db.select({ m: t.members, p: t.people, role: t.memberRoles.role, scopeId: t.memberRoles.scopeId, all: sql<number>`exists (select 1 from admin_grants a where a.person_id = ${t.people.id})` }).from(t.members)
+      .innerJoin(t.people, eq(t.people.id, t.members.personId)).leftJoin(t.memberRoles, eq(t.memberRoles.memberId, t.members.id)).where(eq(t.members.id, persona)),
+    db.select().from(t.featureFlags),
+    db.select({ m: t.memberSubteams.memberId, s: t.memberSubteams.subteamId, sem: t.subteams.semesterId }).from(t.memberSubteams).innerJoin(t.subteams, eq(t.subteams.id, t.memberSubteams.subteamId)),
   ]);
-  const person = people[0];
-  if (!person) return null;
+  const s = "fresh" in key ? key.fresh : found[0], person = people[0];
+  if (!s || !person) return null;
+  const finish = (clock: number, sem: Semester, who: Teamless) => ({ session: s, ctx: assemble(env, db, clock, sem, who, flagRows.filter((r) => r.semesterId === sem.id), extraRows.filter((r) => r.sem === sem.id)) });
   const admin = grants.length > 0;
   const active = sems.find((x) => x.status === "active");
   const now_ = active ? pick(rows, active.id) : null;
@@ -79,11 +85,10 @@ export async function loadContext(env: Env, s: SessionRow, now: number): Promise
 
   if (s.demoMemberId && base.canDemo) {
     const demoSem = sems.find((x) => x.isDemo);
-    const [dm] = demoSem ? await db.select({ m: t.members, p: t.people, all: sql<number>`exists (select 1 from admin_grants a where a.person_id = ${t.people.id})` }).from(t.members).innerJoin(t.people, eq(t.people.id, t.members.personId))
-      .where(and(eq(t.members.id, s.demoMemberId), eq(t.members.semesterId, demoSem.id))) : [];
+    const dm = demoRows.find((r) => r.m.semesterId === demoSem?.id);
     if (demoSem && dm) {
-      const i = pick(await identities(db, dm.p.id), demoSem.id);
-      return finish(env, db, demoClock(now), demoSem, {
+      const i = pick(demoRows, demoSem.id);
+      return finish(demoClock(now), demoSem, {
         ...base, personId: dm.p.id, name: dm.p.name, netid: dm.p.netid, memberId: dm.m.id, subteamId: dm.m.subteamId, execTeamId: dm.m.execTeamId, title: dm.m.title,
         isAdmin: false, all: !!dm.all, isEboard: i.eboard, isAdvisor: i.advisor, isNew: dm.m.isNew, leadRoles: i.leadOf, execLeadOf: i.execLeadOf, demo: true,
       });
@@ -96,7 +101,7 @@ export async function loadContext(env: Env, s: SessionRow, now: number): Promise
   if (!sem) return null;
   const i = pick(rows, sem.id);
   const current = sem.id === active?.id;
-  return finish(env, db, now, sem, {
+  return finish(now, sem, {
     ...base, personId: person.id, name: person.name, netid: person.netid,
     memberId: i.member?.id ?? null, subteamId: i.member?.subteamId ?? null, execTeamId: i.member?.execTeamId ?? null, title: i.member?.title ?? null,
     isAdmin: admin, all: admin, isEboard: current && i.eboard, isAdvisor: current && i.advisor, isNew: !!i.member?.isNew,
@@ -106,11 +111,7 @@ export async function loadContext(env: Env, s: SessionRow, now: number): Promise
 }
 
 type Teamless = Omit<User, "leadOf" | "subteamIds" | "extraTeams">;
-async function finish(env: Env, db: Db, now: number, semester: Semester, who: Teamless): Promise<Ctx> {
-  const [rows, extra] = await db.batch([
-    db.select().from(t.featureFlags).where(eq(t.featureFlags.semesterId, semester.id)),
-    db.select({ m: t.memberSubteams.memberId, s: t.memberSubteams.subteamId }).from(t.memberSubteams).innerJoin(t.subteams, eq(t.subteams.id, t.memberSubteams.subteamId)).where(eq(t.subteams.semesterId, semester.id)),
-  ]);
+function assemble(env: Env, db: Db, now: number, semester: Semester, who: Teamless, rows: { key: string; enabled: boolean }[], extra: { m: string; s: string }[]): Ctx {
   const extraTeams = new Map<string, string[]>();
   for (const x of extra) extraTeams.set(x.m, [...(extraTeams.get(x.m) ?? []), x.s]);
   const subteamIds = who.memberId ? teams({ id: who.memberId, subteamId: who.subteamId }, extraTeams) : [];

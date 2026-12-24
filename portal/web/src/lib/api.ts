@@ -12,8 +12,10 @@ export async function api<T = unknown>(path: string, init: { method?: string; bo
   if (!r.ok) throw new ApiError(r.status, typeof data.error === "string" ? data.error : "Something went wrong. Try again.", data);
   return data as T;
 }
-export const client = new QueryClient({ defaultOptions: { queries: { staleTime: 15_000, retry: (n, e) => n < 2 && !(e instanceof ApiError && e.status >= 400 && e.status < 500), refetchOnWindowFocus: true } } });
+export const client = new QueryClient({ defaultOptions: { queries: { staleTime: 15_000, gcTime: 30 * 60_000, retry: (n, e) => n < 2 && !(e instanceof ApiError && e.status >= 400 && e.status < 500), refetchOnWindowFocus: true } } });
 export const useApi = <T>(path: string | null, every?: number) => useQuery<T, ApiError>({ queryKey: [path], queryFn: () => api<T>(path!), enabled: !!path, refetchInterval: every });
+/** Starts loading something before the page that needs it opens. */
+export const prefetch = (path: string) => void client.prefetchQuery({ queryKey: [path], queryFn: () => api(path) });
 /** Sends a change, refreshes what's on screen, and says what happened. */
 export function useSend<V = void>(fn: (v: V) => Promise<unknown>, done?: string | ((r: never) => string | void)) {
   return useMutation<unknown, ApiError, V>({

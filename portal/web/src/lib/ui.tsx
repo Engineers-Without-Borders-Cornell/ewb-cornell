@@ -97,5 +97,5 @@ export function Toasts() {
   // A popover sits above open dialogs, where most errors happen.
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => { const el = ref.current; if (!el) return; try { el.hidePopover(); } catch { /* not open */ } if (list.length) el.showPopover(); }, [list]);
-  return <div ref={ref} popover="manual" role="status" aria-live="polite" className="fixed inset-x-0 bottom-24 top-auto md:bottom-6 m-auto w-fit max-w-[calc(100%-2rem)] space-y-2 bg-transparent">{list.map((t) => <div key={t.id} className={cx("flex items-start gap-2 rounded-lg px-4 py-3 text-sm font-medium text-white", t.bad ? "bg-bad" : "bg-ink")}>{t.bad ? <IconAlertTriangle size={18} className="shrink-0" aria-hidden /> : <IconCheck size={18} className="shrink-0" aria-hidden />}{t.text}</div>)}</div>;
+  return <div ref={ref} popover="manual" role="status" aria-live="polite" className="fixed inset-x-0 bottom-6 top-auto m-auto w-fit max-w-[calc(100%-2rem)] space-y-2 bg-transparent">{list.map((t) => <div key={t.id} className={cx("flex items-start gap-2 rounded-lg px-4 py-3 text-sm font-medium text-white", t.bad ? "bg-bad" : "bg-ink")}>{t.bad ? <IconAlertTriangle size={18} className="shrink-0" aria-hidden /> : <IconCheck size={18} className="shrink-0" aria-hidden />}{t.text}</div>)}</div>;
 }
