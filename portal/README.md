@@ -159,6 +159,12 @@ Subteam leads fill in **Manage > Project tracker** each week, due Saturday at 11
 
 `public/ewb-template.pptx` is the EWB Cornell Template cut down to its title layout. To change the look, edit that layout in PowerPoint and save over the file. It's public, so keep anything private out of it.
 
+### The walkthrough
+
+`/walkthrough` lists every page the signed-in person can open and takes them through each one, with the steps at the top of the page. Home offers it until someone starts it or says no, and it stays in the account menu. Progress is kept in the browser, so nothing is stored about who has taken it.
+
+It reads the same lists as the menu (`web/src/lib/nav.ts`), so it always matches someone's role and what's turned on. **When you add a page or rename a button, update its steps in `web/src/lib/walkthrough.ts`.** A page with no steps fails `npm run typecheck`.
+
 ### Who sees what
 
 | Who | What they can open |

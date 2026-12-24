@@ -3,7 +3,7 @@
     "target": "ES2023", "lib": ["ES2023"], "module": "ESNext", "moduleResolution": "bundler",
     "strict": true, "noUncheckedIndexedAccess": true, "noUnusedLocals": true, "noImplicitOverride": true,
     "skipLibCheck": true, "noEmit": true, "isolatedModules": true, "allowImportingTsExtensions": true, "resolveJsonModule": true,
-    "types": ["@cloudflare/vitest-plugin/types"]
+    "types": ["@cloudflare/vitest-plugin/types"], "paths": { "@shared/*": ["./shared/*"] }
   },
   "include": ["worker", "shared", "test"]
 }

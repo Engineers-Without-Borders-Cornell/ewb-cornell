@@ -3,6 +3,8 @@ import { Component, lazy, Suspense, useEffect, useMemo, useRef, useState } from 
 import { Link, Route, Routes, useLocation } from "react-router";
 import { fmt } from "@shared/time.ts";
 import { api, client, prefetch, useApi, useSend } from "./lib/api.ts";
+import { manage, places } from "./lib/nav.ts";
+import { useTour } from "./lib/tour.ts";
 import type { Me } from "./lib/types.ts";
 import { cx, Dialog, Field, Load, MeContext, Notice, Page, PlaceContext, Select, useMe } from "./lib/ui.tsx";
 import { CheckIn } from "./pages/checkin.tsx";
@@ -11,7 +13,7 @@ import { Login } from "./pages/login.tsx";
 import { Welcome } from "./lib/welcome.tsx";
 
 const page = <K extends string>(load: () => Promise<Record<K, React.ComponentType>>, name: K) => lazy(async () => ({ default: (await load())[name] }));
-const attendance = () => import("./pages/attendance.tsx"), work = () => import("./pages/work.tsx"), onb = () => import("./pages/onboarding.tsx"), dev = () => import("./pages/development.tsx"), grades = () => import("./pages/grades.tsx"), admin = () => import("./pages/admin.tsx"), present = () => import("./pages/present.tsx"), progress = () => import("./pages/progress.tsx"), tasks = () => import("./pages/tasks.tsx"), issues = () => import("./pages/issues.tsx"), plan = () => import("./pages/issues-plan.tsx");
+const attendance = () => import("./pages/attendance.tsx"), work = () => import("./pages/work.tsx"), onb = () => import("./pages/onboarding.tsx"), dev = () => import("./pages/development.tsx"), grades = () => import("./pages/grades.tsx"), admin = () => import("./pages/admin.tsx"), present = () => import("./pages/present.tsx"), progress = () => import("./pages/progress.tsx"), tasks = () => import("./pages/tasks.tsx"), issues = () => import("./pages/issues.tsx"), plan = () => import("./pages/issues-plan.tsx"), walk = () => import("./pages/walkthrough.tsx");
 const R: [string, React.ComponentType][] = [
   ["/attendance", page(attendance, "MyAttendancePage")], ["/lead/attendance", page(attendance, "LeadAttendance")], ["/lead/attendance/:id", page(attendance, "MeetingPage")], ["/admin/at-risk", page(attendance, "AtRisk")],
   ["/work", page(work, "WorkList")], ["/work/plan", page(work, "WeeklyPlan")], ["/work/:id", page(work, "WorkDetail")], ["/lead/review", page(work, "ReviewQueue")],
@@ -21,9 +23,10 @@ const R: [string, React.ComponentType][] = [
   ["/tasks", page(tasks, "MyTasks")], ["/lead/tasks", page(tasks, "TeamTasks")], ["/lead/progress", page(progress, "Tracker")], ["/lead/slides", page(progress, "SlideGenerator")],
   ["/issues", page(issues, "IssuesHome")], ["/issues/cycle/:id", page(plan, "CycleRedirect")], ["/issues/:key", page(issues, "TeamIssues")], ["/issues/:key/triage", page(issues, "TeamTriage")], ["/issue/:ident", page(issues, "IssuePage")],
   ["/issues/:key/cycles", page(plan, "CyclesPage")], ["/issues/:key/cycles/:id", page(plan, "CyclePage")], ["/issues/:key/projects", page(plan, "ProjectsPage")], ["/issues/:key/projects/:pid", page(plan, "ProjectPage")], ["/issues/:key/roadmap", page(plan, "RoadmapPage")], ["/issues/:key/settings", page(plan, "SettingsPage")],
+  ["/walkthrough", page(walk, "Walkthrough")],
   ["/admin/roster", page(admin, "Roster")], ["/admin/semester", page(admin, "SemesterPage")], ["/admin/operations", page(admin, "Operations")], ["/admin/audit", page(admin, "AuditLog")],
 ];
-const PresentSession = page(present, "PresentSession"), PresentWeek = page(present, "PresentWeek"), PresentOnboarding = page(present, "PresentOnboarding");
+const PresentSession = page(present, "PresentSession"), PresentWeek = page(present, "PresentWeek"), PresentOnboarding = page(present, "PresentOnboarding"), TourBar = page(walk, "TourBar");
 
 /** One broken page shows a message. The menu and everything else keep working. */
 class Catch extends Component<{ children: React.ReactNode }, { failed: boolean }> {
@@ -52,26 +55,6 @@ export function App() {
 /** The header and an outline of the page, shown while the first request is on its way. */
 const Frame = ({ children }: { children: React.ReactNode }) => <><div className="border-b border-line"><div className="mx-auto flex h-16 max-w-5xl items-center px-5 sm:px-8 md:h-20"><img src="/logo.webp" alt="" width={360} height={216} className="h-11 w-auto md:h-14" /></div></div><div className="mx-auto max-w-5xl px-5 pt-12 sm:px-8 sm:pt-16">{children}</div></>;
 
-type Item = readonly [to: string, label: string, show: boolean];
-/** The five places a member goes. Anything that belongs together is a tab inside one of them. */
-const places = (me: Me): { label: string; data?: string; tabs: Item[] }[] => {
-  const u = me.user, f = me.flags, own = !!u.memberId && !u.isAdvisor;
-  return ([
-    { label: "Home", data: "/dashboard", tabs: [["/", "Home", true]] },
-    { label: "Attendance", data: "/attendance/me", tabs: [["/attendance", "Attendance", f.attendance && own]] },
-    { label: "Work", data: "/deliverables", tabs: [["/work", "Deliverables", f.deliverables], ["/tasks", "Tasks", f.development && own], ["/issues", "Issues", f.tickets && (u.subteamIds.length > 0 || u.seesAll || u.leadOf.length > 0 || u.readOf.length > 0)], ["/canvas", "Canvas", f.canvas]] },
-    { label: "Onboarding", tabs: [["/onboarding/team", "Team project", f.onboarding && u.canOnboard], ["/onboarding/subteam", "Subteam checklist", f.onboarding && u.canOnboard && (u.subteamIds.length > 0 || u.seesAll)]] },
-    { label: "Standing", tabs: [["/grades", "Standing", own], ["/development", "Development", f.development && own]] },
-  ] as { label: string; data?: string; tabs: Item[] }[]).map((p) => ({ ...p, tabs: p.tabs.filter((t) => t[2]) })).filter((p) => p.tabs.length);
-};
-/** What leads, E-Board and admins run. Listed on one page so it never crowds the menu. */
-const manage = (me: Me) => {
-  const u = me.user, f = me.flags, lead = u.isLead || u.seesAll, reads = u.oversees, meets = u.isBoard || reads || u.execLeadOf.length > 0;
-  return ([
-    ["Your team", [["/lead/progress", "Project tracker", "The weekly snapshot, due Saturdays at 11:59 PM", lead], ["/lead/tasks", "Assign tasks", "Give subteam and exec team work to people", f.development && (lead || u.execAssign.length > 0)], ["/lead/slides", "Subteam Slide Generator for GBody", "Turn a week into a PowerPoint slide", lead], ["/lead/attendance", "Meetings", "Run check-in, decide excuses, see who came", f.attendance && meets], ["/work?assign=1", "Assign work", "Give a task to everyone, a group, or one person", f.deliverables && lead && !me.readOnly], ["/work/plan", "Weekly plan", "Who's doing what this week, carry-overs, and a view to present", f.deliverables && (lead || reads)], ["/lead/review", "Review work", "Submissions waiting for feedback", f.deliverables && lead], ["/lead/members", "Members", "One person's attendance, standing and notes", f.development && reads], ["/lead/scores", "Scores", "Weekly effort and subteam evaluations", f.gradebook && reads], ["/lead/surveys", "Surveys", "Record who finished each one", lead]]],
-    ["Admin", [["/admin/at-risk", "At risk", "People close to an absence limit", u.seesAll && f.attendance], ["/admin/roster", "Roster", "Who can sign in, and as what", u.seesAll], ["/admin/semester", "Semester settings", "Dates, rules and what's turned on", u.isStaff], ["/admin/operations", "Exports and backups", "Downloads, storage and the weekly backup", u.seesAll], ["/admin/audit", "Audit log", "Every change, and who made it", u.seesAll]]],
-  ] as [string, [string, string, string, boolean][]][]).map(([t, l]) => [t, l.filter((x) => x[3])] as const).filter(([, l]) => l.length);
-};
 const at = (path: string, to: string) => (to === "/" ? path === "/" : path === to || path.startsWith(`${to}/`));
 const UP: [RegExp, string, string][] = [[/^\/work\/./, "/work", "Deliverables"], [/^\/(issues\/.|issue\/)/, "/issues", "Issues"], [/^\/lead\/members\/./, "/lead/members", "Members"], [/^\/lead\/attendance\/./, "/lead/attendance", "Meetings"], [/^\/checkin/, "/attendance", "Attendance"], [/^\/(lead|admin)/, "/manage", "Manage"]];
 
@@ -81,7 +64,7 @@ function Manage() {
 }
 
 function Shell({ children }: { children: React.ReactNode }) {
-  const me = useMe(), u = me.user, [account, setAccount] = useState(false), [demo, setDemo] = useState(false), [menu, setMenu] = useState(false), { pathname } = useLocation();
+  const me = useMe(), u = me.user, [account, setAccount] = useState(false), [demo, setDemo] = useState(false), [menu, setMenu] = useState(false), { pathname } = useLocation(), [tour] = useTour();
   const all = places(me), runs = manage(me).length > 0, up = UP.find(([re]) => re.test(pathname)), managing = pathname === "/manage" || up?.[1] === "/manage" || pathname.startsWith("/lead/"), here = managing ? undefined : all.find((p) => p.tabs.some((t) => at(pathname, t[0])) || (p.label === "Attendance" && pathname === "/checkin"));
   const leave = useSend(() => api("/demo", { body: { memberId: null } }), "You're back in the live portal.");
   useEffect(() => { scrollTo(0, 0); }, [pathname]);
@@ -95,6 +78,7 @@ function Shell({ children }: { children: React.ReactNode }) {
       <div className="ml-auto flex items-center gap-1">{runs && <Link to="/manage" aria-current={managing ? "page" : undefined} aria-label="Manage" className={cx("mr-2 hidden h-10 items-center gap-2 rounded-lg border px-3.5 text-sm font-medium transition-colors md:inline-flex", managing ? "border-brand-ink bg-brand-soft text-brand-ink" : "border-line-strong/50 bg-white text-ink hover:border-brand-ink hover:text-brand-ink")}><IconLayoutDashboard size={18} stroke={1.75} aria-hidden />Manage</Link>}<Bell /><button className="-mr-3 min-h-11 px-3 text-[0.9375rem] font-medium md:hidden" aria-haspopup="dialog" onClick={() => setMenu(true)}>Menu</button><button className="hidden size-11 place-items-center rounded-full md:grid" aria-label="Your account" onClick={() => setAccount(true)}><span className="grid size-9 place-items-center rounded-full bg-brand-ink text-xs font-semibold tracking-wide text-white ring-brand/35 ring-offset-2 ring-offset-page transition-shadow hover:ring-2" aria-hidden>{u.name.split(" ").map((x) => x[0]).slice(0, 2).join("")}</span></button></div></div></header>
     {me.readOnly && <p className="bg-warn-soft py-2 text-sm text-warn"><span className={cx(wrap, "block")}>{me.semester.name} is archived, so nothing here can be changed.</span></p>}
     <main id="main" className={cx(wrap, "flex-1 pb-24 pt-8 sm:pt-12")}>
+      {tour.at && <Suspense fallback={null}><TourBar /></Suspense>}
       {up ? <Link to={up[1]} className="-mt-3 mb-5 inline-flex min-h-11 items-center text-sm text-muted hover:text-ink"><span aria-hidden className="mr-1.5">&larr;</span>{up[2]}</Link>
         : null}
       <PlaceContext value={!up && here && here.tabs.length > 1 ? { label: here.label, tabs: <nav aria-label={here.label} className="mt-4 flex gap-6">{here.tabs.map(([to, label]) => <Link key={to} to={to} aria-current={at(pathname, to) ? "page" : undefined} className={top(at(pathname, to))}>{label}</Link>)}</nav> } : null}>{children}</PlaceContext></main>
@@ -118,6 +102,7 @@ function Account({ onClose, onDemo }: { onClose: () => void; onDemo: () => void 
   const row = "flex min-h-12 w-full items-center border-t border-line text-left hover:text-brand-ink";
   return <Dialog title={u.name} onClose={onClose}><p className="-mt-3 mb-5 text-sm text-muted">{u.title ?? (u.isAdmin ? "Portal admin" : u.isAdvisor ? "Advisor" : u.isNew ? "nEWB" : me.subteams.filter((s) => u.subteamIds.includes(s.id)).map((s) => s.name).join(" and ") || "Member")}, {me.semester.name}</p>
     {!u.demo && real.length > 1 && <div className="mb-5"><Field label="Semester">{(p) => <Select {...p} value={me.semester.id} onChange={(v) => swap.mutate(v)} options={real.map((s) => [s.id, `${s.name}${s.status === "active" ? "" : ` (${s.status})`}`] as const)} />}</Field></div>}
+    <Link className={row} to="/walkthrough" onClick={onClose}>Walkthrough of the portal</Link>
     {u.canDemo && <button className={row} onClick={onDemo}>{u.demo ? "Switch demo person" : "Open demo mode"}</button>}
     <a className={row} href="https://ewbcornell.org">Go to ewbcornell.org</a>
     <a className={row} href="https://ewbcornell.org/privacy/">How the portal uses your information</a>
