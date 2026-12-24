@@ -231,7 +231,8 @@ function FilterBar({ f, setF, display, setDisplay, onSave, canSave, count }: { f
     ["Status", "states", b.states.map((s) => [s.id, s.name])], ["Assignee", "assignees", [...b.members.map((m) => [m.id, m.name] as [string, string]), ["none", "No assignee"]]], ["Priority", "priorities", [1, 2, 3, 4, 0].map((p) => [p, PRIORITY[p]!])],
     ["Label", "labels", b.labels.map((l) => [l.id, l.name])], ["Project", "projects", [...b.projects.map((p) => [p.id, p.name] as [string, string]), ["none", "No project"]]], ["Cycle", "cycles", [...b.cycles.filter((y) => y.phase !== "past").map((y) => [y.id, y.label] as [string, string]), ["none", "No cycle"]]],
   ];
-  return <div className="flex flex-wrap items-center gap-2">
+  // On a phone each menu opens across the whole bar, so none of them runs off the side of the screen.
+  return <div className="relative flex flex-wrap items-center gap-2">
     <label className="relative min-w-48 flex-1 sm:max-w-xs"><span className="sr-only">Filter issues</span><IconSearch size={16} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted" aria-hidden /><input id="issue-search" className="input min-h-10 pl-9" placeholder="Filter by title or ID" value={f.q ?? ""} onChange={(e) => setF({ ...f, q: e.target.value })} onKeyDown={(e) => { if (e.key === "Escape") (e.target as HTMLInputElement).blur(); }} /></label>
     {menus.map(([label, k, opts]) => opts.length > 0 && <Menu key={k} label={label} count={(f[k] as unknown[] | undefined)?.length ?? 0}>{opts.map(([v, l]) => <Check key={String(v)} label={l} checked={((f[k] ?? []) as (string | number)[]).includes(v)} onChange={() => toggle(k, v)} />)}</Menu>)}
     {active > 0 && <Button small kind="quiet" onClick={() => setF({ q: f.q })}><IconX size={14} aria-hidden />Clear filters</Button>}
@@ -248,8 +249,8 @@ function FilterBar({ f, setF, display, setDisplay, onSave, canSave, count }: { f
 export function Menu({ label, count, children, right }: { label: string; count: number; children: ReactNode; right?: boolean }) {
   const ref = useRef<HTMLDetailsElement>(null);
   useEffect(() => { const close = (e: MouseEvent) => { if (ref.current?.open && !ref.current.contains(e.target as Node)) ref.current.open = false; }; addEventListener("click", close); return () => removeEventListener("click", close); }, []);
-  return <details ref={ref} className="relative"><summary className={cx("flex min-h-10 list-none items-center gap-1.5 rounded-lg border px-3 text-sm [&::-webkit-details-marker]:hidden", count ? "border-brand bg-brand-soft text-brand-ink" : "border-line bg-white hover:border-line-strong")}>{label}{count > 0 && <span className="tabular-nums">{count}</span>}</summary>
-    <div className={cx("absolute z-30 mt-1 max-h-80 w-64 overflow-y-auto rounded-xl border border-line bg-white p-3 shadow-lg", right ? "right-0" : "left-0")}>{children}</div></details>;
+  return <details ref={ref} className="sm:relative"><summary className={cx("flex min-h-10 list-none items-center gap-1.5 rounded-lg border px-3 text-sm [&::-webkit-details-marker]:hidden", count ? "border-brand bg-brand-soft text-brand-ink" : "border-line bg-white hover:border-line-strong")}>{label}{count > 0 && <span className="tabular-nums">{count}</span>}</summary>
+    <div className={cx("absolute inset-x-0 z-30 mt-1 max-h-80 overflow-y-auto overscroll-contain rounded-xl border border-line bg-white p-3 shadow-lg sm:inset-x-auto sm:w-64", right ? "sm:right-0" : "sm:left-0")}>{children}</div></details>;
 }
 function SaveView({ f, existing, onClose, onSaved }: { f: IssueFilter; existing?: View; onClose: () => void; onSaved: (id: string) => void }) {
   const { b, team } = useTeam(), mine = !!existing?.canEdit, [name, setName] = useState(mine ? existing!.name : ""), [shared, setShared] = useState(false);

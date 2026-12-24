@@ -19,7 +19,7 @@
 }
 @layer base {
   html { -webkit-text-size-adjust: 100%; }
-  body { @apply bg-page text-ink font-sans antialiased; }
+  body { @apply bg-page text-ink font-sans antialiased; overflow-wrap: break-word; }
   h1 { @apply font-display text-[2.25rem] leading-[1.04] tracking-[-0.018em] text-balance sm:text-[3rem]; }
   h2 { @apply font-display text-[1.625rem] leading-[1.12] tracking-[-0.01em] text-balance; }
   h3 { @apply font-semibold; }
@@ -28,15 +28,17 @@
   :focus-visible { outline: 2px solid var(--color-brand); outline-offset: 3px; border-radius: 4px; }
   button:not(:disabled), summary, label:has(input[type="checkbox"]) { cursor: pointer; }
   th { @apply text-left text-sm font-normal text-muted; }
+  fieldset { min-width: 0; } /* Browsers make a fieldset at least as wide as its widest line, which pushed pop-ups wider than a phone. */
   dialog::backdrop { background: rgb(20 37 59 / 0.4); }
   @media (prefers-reduced-motion: reduce) { *, ::before, ::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; } }
 }
 @layer components {
-  .input { @apply min-h-11 w-full rounded-lg border border-line-strong bg-white px-3 py-2 text-base text-ink placeholder:text-muted/90 focus-visible:border-brand disabled:bg-alt disabled:text-muted; }
+  .input { @apply min-h-11 w-full min-w-0 max-w-full rounded-lg border border-line-strong bg-white px-3 py-2 text-base text-ink placeholder:text-muted/90 focus-visible:border-brand disabled:bg-alt disabled:text-muted; }
   .cell { @apply border-t border-line px-3 py-3.5 align-top text-sm first:pl-0 last:pr-0; }
   @media (width >= 40rem) { .cell > button { margin-block: -0.5rem; } }
   .link { @apply text-brand-ink underline decoration-brand/35 underline-offset-4 hover:decoration-brand; }
-  .sheet { transition: opacity 180ms var(--ease-out), transform 180ms var(--ease-out); }
+  /* A pop-up only ever scrolls up and down. Without this a phone lets you drag it sideways and pull it off the bottom of the screen. */
+  .sheet { overscroll-behavior: none; touch-action: pan-y pinch-zoom; transition: opacity 180ms var(--ease-out), transform 180ms var(--ease-out); }
   @starting-style { .sheet[open] { opacity: 0; transform: translateY(10px); } }
 
   /* On a phone each table row becomes a short block: the name on top, then "label  value" lines. */
@@ -54,6 +56,14 @@
     .stack td[data-long], .stack td:has([role="group"]) { padding-left: 0; }
     .stack td[data-long]::before, .stack td:has([role="group"])::before { position: static; display: block; width: auto; padding-bottom: 0.25rem; }
   }
+}
+
+/* Keeps phones still: the page behind a pop-up doesn't scroll, and nothing can be dragged wider than the screen. */
+@media (width < 40rem) { html:has(dialog:modal) { overflow: hidden; } #root { overflow-x: clip; } }
+/* iPhones draw their own date box, which ignores the width it's given and centers its text. This makes it match the other fields. */
+@supports (-webkit-touch-callout: none) {
+  input:is([type="date"], [type="datetime-local"], [type="time"]).input { -webkit-appearance: none; appearance: none; display: block; }
+  .input::-webkit-date-and-time-value { text-align: left; min-height: 1.5em; }
 }
 
 /* The welcome after signing in (lib/welcome.tsx). Reduced motion already shortens every animation above, so it simply appears and fades. */
