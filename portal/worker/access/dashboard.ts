@@ -29,7 +29,7 @@ export async function dashboard(c: Ctx) {
     ...refl.map((r) => ({ title: r.title, dueAt: r.dueAt, link: "/development", kind: "Reflection" })),
     ...group.filter((g) => !g.submittedAt).map((g) => ({ title: `${g.name} weekly update`, dueAt: updateDue(weekOf(etDate(c.now))), link: "/onboarding/team", kind: "Onboarding" })),
     ...tracker.map((s) => ({ title: `${s.name} project tracker`, dueAt: progressDue(thisWeek), link: "/lead/progress", kind: "Tracker" })),
-    ...(attendance?.history.filter((h) => h.makeupOpen && h.makeupDue > c.now - 2 * DAY).map((h) => ({ title: `Make-up form: ${h.title}`, dueAt: h.makeupDue, link: "/attendance", kind: "Make-up" })) ?? []),
+    ...(attendance?.history.filter((h) => h.makeupOpen && h.makeupDue > c.now - 2 * DAY).map((h) => ({ title: `Make-up form: ${h.title}`, dueAt: h.makeupDue, link: `/attendance/makeup/${h.meetingId}`, kind: "Make-up" })) ?? []),
   ].sort((a, b) => (a.dueAt ?? Infinity) - (b.dueAt ?? Infinity));
   const leads = oversees(u) || isBoard(u) || u.execLeadOf.length > 0;
   const [risk, excuses, review, makeups, flagged] = leads ? await Promise.all([

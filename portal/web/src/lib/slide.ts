@@ -1,4 +1,5 @@
 import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
+import { BULLET, GAP, height, LEAD, type Measure } from "./fit.ts";
 
 /**
  * Builds one PowerPoint slide in the browser. `compose` decides where everything goes, and both the on-screen preview and the .pptx
@@ -57,24 +58,11 @@ export function readTemplate(bytes: Uint8Array, builtIn = false): Template {
 
 /* ---------- Deciding where things go ---------- */
 
-/** Width of some text in units, at a size in units. */
-export type Measure = (text: string, size: number, bold: boolean) => number;
 export const measurer = (font: string): Measure => {
   const g = document.createElement("canvas").getContext("2d")!;
   // The slide may open on a computer without this font, and the stand-in is usually wider, so leave some room.
   return (text, size, bold) => { g.font = `${bold ? 700 : 400} 100px "${font}", ${/garamond|georgia|times/i.test(font) ? "Georgia, serif" : "Arial, sans-serif"}`; return (g.measureText(text).width * size * 1.07) / 100; };
 };
-const LEAD = 1.2, GAP = 0.32, BULLET = 0.95;
-function wrap(p: Para, size: number, width: number, m: Measure): number {
-  const room = width - (p.bullet ? size * BULLET : 0); let lines = 1, x = 0;
-  for (const r of p.runs) for (const word of r.t.match(/\S+\s*|\s+/g) ?? []) {
-    const full = m(word, size, !!r.b), bare = m(word.trimEnd(), size, !!r.b);
-    if (x && x + bare > room) { lines++; x = 0; }
-    if (bare > room) { lines += Math.floor(bare / room); x = bare % room; } else x += full;
-  }
-  return lines;
-}
-const height = (ps: Para[], size: number, width: number, m: Measure) => ps.reduce((n, p, i) => n + wrap(p, size, width, m) * size * LEAD + (i ? size * GAP : 0), 0);
 /** Each line the lead typed becomes a bullet. A single line stays a sentence. */
 export function toParas(text: string): Para[] {
   const lines = text.split(/\r?\n/).map((l) => l.replace(/^\s*(?:[-*•–]|\d+[.)])\s+/, "").trim()).filter(Boolean);

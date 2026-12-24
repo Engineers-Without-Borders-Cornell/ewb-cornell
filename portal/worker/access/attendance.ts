@@ -10,6 +10,7 @@ import { bad, conflict, forbidden, notFound } from "../lib/http.ts";
 import { notify } from "../lib/notify.ts";
 import { matchCode, metres, qrToken, readQr, shortCode, WINDOW_MS, windowOf } from "../lib/qr.ts";
 import { audit, type Ctx, getMember, isLead, isStaff, oversees, readOf, requireBoard, requireMember, seesAll, type User } from "./context.ts";
+import { slidesAtSending, tellMissed } from "./deck.ts";
 import { audience, managedBy, onSubteams, scopeForUser } from "./scope.ts";
 
 type Meeting = typeof t.meetings.$inferSelect;
@@ -212,6 +213,7 @@ export async function finalize(db: Db, m: Meeting, limit: number, now: number) {
         where r.member_id in (select member_id from attendance_records where meeting_id = ${m.id} and status = 'absent')
           and r.status = 'absent' and mm.kind = ${m.kind} and mm.semester_id = ${m.semesterId} and mm.cancelled = 0 group by r.member_id) q
       where q.n >= ${limit - 1} and q.n > 0 on conflict do nothing`),
+    tellMissed(db, m, now),
   ]);
 }
 export async function closeDueSessions(env: Env, now: number): Promise<number> {
@@ -420,13 +422,13 @@ export async function submitMakeup(c: Ctx, meetingId: string, v: { reason: strin
   const [[rec], [was]] = await c.db.batch([c.db.select().from(R).where(and(eq(R.meetingId, m.id), eq(R.memberId, memberId))), c.db.select().from(F).where(and(eq(F.meetingId, m.id), eq(F.memberId, memberId)))]);
   if (!rec || !["absent", "pending", "excused"].includes(rec.status)) throw bad("You weren't marked absent from that meeting.");
   if (was && was.decision !== "pending") throw conflict("E-Board has already reviewed this form.");
-  const set = { ...v, submittedAt: c.now };
+  const set = { ...v, submittedAt: c.now, slides: await slidesAtSending(c, m.id) };
   await runAll(c.db, [c.db.insert(F).values({ id: newId(c.now), meetingId: m.id, memberId, dueAt: makeupDue(m.endsAt), ...set }).onConflictDoUpdate({ target: [F.meetingId, F.memberId], set })]);
   return { late: c.now > makeupDue(m.endsAt) };
 }
 export async function makeupQueue(c: Ctx, all = false) {
   requireBoard(c);
-  return c.db.select({ id: F.id, memberId: F.memberId, name: t.people.name, subteam: t.subteams.name, meeting: M.title, startsAt: M.startsAt, breakoutTopic: M.breakoutTopic, reason: F.reason, breakoutResponse: F.breakoutResponse, questions: F.questions, dueAt: F.dueAt, submittedAt: F.submittedAt, decision: F.decision, decisionNote: F.decisionNote, status: R.status })
+  return c.db.select({ id: F.id, memberId: F.memberId, name: t.people.name, subteam: t.subteams.name, meeting: M.title, startsAt: M.startsAt, breakoutTopic: M.breakoutTopic, reason: F.reason, breakoutResponse: F.breakoutResponse, questions: F.questions, dueAt: F.dueAt, submittedAt: F.submittedAt, decision: F.decision, decisionNote: F.decisionNote, status: R.status, slides: F.slides })
     .from(F).innerJoin(M, eq(M.id, F.meetingId)).innerJoin(t.members, eq(t.members.id, F.memberId)).innerJoin(t.people, eq(t.people.id, t.members.personId)).leftJoin(t.subteams, eq(t.subteams.id, t.members.subteamId))
     .leftJoin(R, and(eq(R.meetingId, F.meetingId), eq(R.memberId, F.memberId))).where(and(eq(M.semesterId, c.semester.id), all ? undefined : eq(F.decision, "pending"))).orderBy(desc(F.submittedAt)).limit(300);
 }

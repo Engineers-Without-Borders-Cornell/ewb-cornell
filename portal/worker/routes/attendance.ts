@@ -2,9 +2,11 @@ import { Hono } from "hono";
 import { getCookie, setCookie } from "hono/cookie";
 import { z } from "zod";
 import { ATTENDANCE, EXCUSE_CATEGORIES, MEETING_KINDS } from "../../shared/enums.ts";
+import { slidesId } from "../../shared/deck.ts";
 import { DAY } from "../../shared/time.ts";
 import * as A from "../access/attendance.ts";
 import { rateLimit } from "../access/auth.ts";
+import * as K from "../access/deck.ts";
 import { requireSeesAll } from "../access/context.ts";
 import { turnout } from "../access/dashboard.ts";
 import { randomToken } from "../lib/crypto.ts";
@@ -15,6 +17,8 @@ const meeting = z.object({
   kind: z.enum(MEETING_KINDS), subteamId: zId.nullish(), execTeamId: zId.nullish(), title: zReq(120), startsAt: zMs, endsAt: zMs, location: zText(200).nullish(), slidesUrl: zUrlOpt, breakoutTopic: zText(500).nullish(),
   geoLat: z.number().min(-90).max(90).nullish(), geoLng: z.number().min(-180).max(180).nullish(), geoRadiusM: z.number().int().min(20).max(5000).nullish(),
 });
+const frac = z.number().min(0).max(1), spot = z.object({ at: z.enum(["on", "after"]), page: z.number().int().min(0).max(500), x: frac, y: frac, w: frac.min(0.1), h: frac.min(0.1), by: z.enum(["auto", "hand"]), title: zText(200), bg: z.string().regex(/^#[0-9a-f]{6}$/) });
+const slidesLink = z.string().max(1000).refine((s) => !!slidesId(s), "must be a Google Slides link");
 const decision = z.object({ note: zText(1000).nullish() });
 
 export const attendanceRoutes = new Hono<App>()
@@ -27,6 +31,14 @@ export const attendanceRoutes = new Hono<App>()
   .put("/meetings/:id/attendance/:memberId", async (c) => { await A.markAttendance(c.var.ctx, c.req.param("id"), c.req.param("memberId"), await body(c, z.object({ status: z.enum(ATTENDANCE).exclude(["pending"]), note: zReq(500) }))); return c.json({ ok: true }); })
   .put("/meetings/:id/attendance", async (c) => c.json(await A.saveAttendance(c.var.ctx, c.req.param("id"), await body(c, z.object({ marks: z.array(z.object({ memberId: zId, status: z.enum(ATTENDANCE).exclude(["pending"]) })).max(300), note: zReq(500) })))))
   .put("/meetings/:id/makeup", async (c) => c.json(await A.submitMakeup(c.var.ctx, c.req.param("id"), await body(c, z.object({ reason: zReq(2000), breakoutResponse: zReq(5000), questions: zText(2000).nullish() })))))
+  .get("/meetings/:id/deck", async (c) => c.json(await K.deckFor(c.var.ctx, c.req.param("id"))))
+  .put("/meetings/:id/deck", async (c) => { await K.saveDeck(c.var.ctx, c.req.param("id"), await body(c, z.object({ fileId: zId, sourceUrl: slidesLink.nullable(), ratio: z.number().min(0.3).max(4), titles: z.array(zText(200)).min(1).max(500), notes: z.array(zText(5000)).max(500), spot }))); return c.json({ ok: true }); })
+  .patch("/meetings/:id/deck", async (c) => { await K.changeDeck(c.var.ctx, c.req.param("id"), await body(c, z.object({ spot: spot.optional(), shared: z.boolean().optional() }))); return c.json({ ok: true }); })
+  .delete("/meetings/:id/deck", async (c) => { await K.removeDeck(c.var.ctx, c.req.param("id")); return c.json({ ok: true }); })
+  .get("/meetings/:id/slides", async (c) => c.json(await K.slidesToCatchUp(c.var.ctx, c.req.param("id"))))
+  .post("/meetings/:id/slides/seen", async (c) => c.json(await K.addViewing(c.var.ctx, c.req.param("id"), (await body(c, z.object({ seconds: z.record(z.string().regex(/^\d{1,3}$/), z.number().min(0).max(3600)) }))).seconds)))
+  // Sent as a plain download, never shown as a page of the portal.
+  .get("/meetings/google/:doc/:type", async (c) => new Response(await K.exportSlides(c.var.ctx, c.req.param("doc"), z.enum(["pdf", "pptx"]).parse(c.req.param("type"))), { headers: { "content-type": "application/octet-stream", "content-disposition": "attachment", "x-content-type-options": "nosniff", "cache-control": "no-store" } }))
   .get("/sessions/:id/live", async (c) => c.json(await A.liveSession(c.var.ctx, c.req.param("id"), true)))
   .post("/checkin/confirm", async (c) => {
     const v = await body(c, z.object({ code: zText(12).optional(), location: z.object({ lat: z.number(), lng: z.number() }).nullish() }));

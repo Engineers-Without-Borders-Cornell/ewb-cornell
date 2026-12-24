@@ -123,6 +123,9 @@ const CASES: Case[] = [
   ["GET", "/canvas", undefined, "all"], ["POST", "/canvas/assignments", { name: "n", dueAt: null, points: 1, url: "" }, admin], ["PUT", "/canvas/assignments/ca", { name: "Attendance", dueAt: null, points: 36, url: "" }, admin, "/canvas/assignments/:id"],
   ["POST", "/canvas/imports", { hasSisUserId: false, columns: [{ header: "Attendance (1)", name: "Attendance", points: 36 }], rows: [] }, admin], ["GET", "/exports/canvas-attendance", undefined, admin],
   // Project tracker: each subteam's own
+  ["GET", "/gbody", undefined, board],
+  // Slides for a G-Body. Bringing one in and looking through it are in slides.test.ts.
+  ["GET", "/meetings/g1/deck", undefined, board, "/meetings/:id/deck"], ["GET", "/meetings/g1/slides", undefined, mem, "/meetings/:id/slides"],
   ["GET", "/progress", undefined, anyLead], ["GET", "/progress/s1", undefined, read1, "/progress/:subteamId"], ["GET", "/progress/s2", undefined, ["lead2", "root"], "/progress/:subteamId"],
   ["PUT", "/progress/s1/snapshot", { ...snap, version: 0 }, leads1, "/progress/:subteamId/snapshot"], ["PUT", `/progress/s1/weeks/${week}`, { ...entry, version: 0 }, leads1, "/progress/:subteamId/weeks/:week"], ["PUT", `/progress/s2/weeks/${week}`, { ...entry, version: 0 }, ["lead2", "root"], "/progress/:subteamId/weeks/:week"],
   // Assigning work
@@ -149,7 +152,7 @@ const CASES: Case[] = [
 ];
 /** Acts only on the caller's own data, or is covered by its own test. */
 const ELSEWHERE = new Set(["GET /auth/config", "POST /auth/google", "POST /auth/dev", "POST /auth/logout", "POST /me/semester", "POST /demo", "POST /checkin/claim", "POST /checkin/confirm", "POST /ops/backup-report", "POST /uploads", "PUT /uploads/:id/parts/:n",
-  "PUT /deliverables/:id/submission", "POST /excuses", "POST /excuses/:id/withdraw", "PUT /meetings/:id/makeup", "PUT /onboarding/groups/:id/updates/:week", "PUT /checklist-items/:id", "PUT /reflections/:id/response", "PUT /canvas/assignments/:id/self-report", "POST /notifications/read", "POST /semesters/:id/activate", "DELETE /tasks/:id",
+  "PUT /deliverables/:id/submission", "POST /excuses", "POST /excuses/:id/withdraw", "PUT /meetings/:id/makeup", "PUT /meetings/:id/deck", "PATCH /meetings/:id/deck", "DELETE /meetings/:id/deck", "POST /meetings/:id/slides/seen", "GET /meetings/google/:doc/:type", "PUT /onboarding/groups/:id/updates/:week", "PUT /checklist-items/:id", "PUT /reflections/:id/response", "PUT /canvas/assignments/:id/self-report", "POST /notifications/read", "POST /semesters/:id/activate", "DELETE /tasks/:id",
   // Issue tracker: removals that only work once, the Linear import (it calls Linear), and the signed webhooks. All in tickets.test.ts.
   "DELETE /deliverables/:id", "DELETE /tickets/teams/:sid/labels/:id", "DELETE /tickets/comments/:id", "DELETE /tickets/relations/:id", "DELETE /tickets/links/:id", "POST /tickets/teams/:sid/import/linear", "POST /hooks/linear/:sid", "POST /hooks/github/:sid"]);
 

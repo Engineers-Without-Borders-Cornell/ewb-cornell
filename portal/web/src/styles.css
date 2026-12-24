@@ -77,6 +77,16 @@
   .arrive-check > * { stroke-dasharray: 1; animation: arrive-draw 620ms 380ms var(--ease-out) both; }
   .arrive-check > path { animation-duration: 380ms; animation-delay: 820ms; }
 }
+/* The walkthrough and "Show me" (lib/coach.tsx): the card, and the outline around what it's talking about. */
+@layer components {
+  .coach { box-shadow: 0 -2px 24px rgb(20 37 59 / 0.16); animation: coach 260ms var(--ease-out) both; }
+  .coach-step { animation: fade 200ms var(--ease-out) both; }
+}
+[data-spot] { outline: 3px solid var(--color-brand); outline-offset: 5px; animation: spot 520ms var(--ease-out); }
+@layer base { :is(section, ul, form, h2, h3, div, label, th, dt)[data-spot] { border-radius: 6px; } }
+dialog [data-spot] { outline-offset: -3px; border-radius: 8px; padding-inline: 14px; margin-inline: -14px; animation: none; }
+@keyframes coach { from { opacity: 0; transform: translateY(16px); } }
+@keyframes spot { from { outline-color: transparent; outline-offset: 18px; } }
 @keyframes fade { from { opacity: 0; } }
 @keyframes menu-row { from { opacity: 0; transform: translateY(12px); } }
 @keyframes arrive { from { clip-path: circle(0 at 50% 60%); } to { clip-path: circle(120% at 50% 60%); } }

@@ -1,7 +1,10 @@
 import { manage, type Path, places } from "./nav.ts";
 import type { Me } from "./types.ts";
 
-/** One page of the walkthrough. `**Like this**` marks the name of a button, tab or heading on that page. */
+/**
+ * The help for every page. The walkthrough's short cards are in cards.ts.
+ * `**Like this**` marks the name of a button, tab or heading, and "Show me" finds it on the page by that name. A test fails if a name isn't in the app.
+ */
 export interface Stop { to: Path | "/checkin"; title: string; why: string; steps: string[] }
 export interface Chapter { title: string; stops: Stop[] }
 interface Words { why: string; steps: (string | false)[] }
@@ -42,10 +45,10 @@ const WORDS: Record<Stop["to"], (me: Me) => Words> = {
     steps: [
       `This semester you can miss ${list([times(l.gbody, "G-Body"), times(l.subteam, "subteam meeting"), ...(lead ? [times(l.lead, "lead meeting")] : []), ...(u.execTeamId ? [times(l.exec, "exec team meeting")] : [])])}. Going over a limit means you can't pass.`,
       board && u.isLead && "If you also lead a subteam, your lead meetings have a limit too. It's in the list at the top of the page.",
-      "Only unexcused absences count toward that. Being late counts as attending.",
+      "Only unexcused absences count toward that.",
       lead && a.leadsLosePointsWhenLate && "As a lead, being late to your own subteam's meeting costs you that meeting's points.",
       "Can't make it? Press **Request an excuse**, choose the meeting and give your reason. The syllabus asks for 24 hours' notice, and anything later is marked as short notice.",
-      "Missed a G-Body? A **Make-up form** button appears beside it under **History**. It's due the next day, and E-Board decides whether the absence still counts.",
+      "Missed a G-Body? A **Make-up form** button link appears beside it under **History**. Look through the slides there, then send the form. It's due the next day, and E-Board decides whether the absence still counts.",
     ] }; },
   "/work": (me) => { const { u, own, reads, runs } = can(me); return {
     why: own ? "What you owe your subteam, week by week." : "What your subteams have been asked to do, and who has handed it in.",
@@ -148,6 +151,30 @@ const WORDS: Record<Stop["to"], (me: Me) => Words> = {
       "Open a task in the list to see who has finished.",
       u.execAssign.length > 0 && "Exec team tasks count toward participation. Whoever assigned one, or that team's lead, has to press **Mark done**.",
     ] }; },
+  "/lead/gbody": () => ({
+    why: "Makes the whole G-Body deck, ready for Google Slides.",
+    steps: [
+      "Pick the meeting. The date and due dates are filled in for you, and so is the latest update each subteam sent in its tracker.",
+      "Go down the page and fill in what you need. Untick a part to leave it out. The slides beside it, or below it on a phone, update as you type.",
+      "Put each point on its own line. A web address you paste becomes a link.",
+      "Under **Your own slides**, add a sign-up form with a code to scan, photos, a leaderboard or a list of names.",
+      "Press **Send to Google Slides**. Google asks for permission to add the file to your Drive. The portal can't see anything else there.",
+      "Or press **Download PowerPoint** and open it from Google Drive.",
+      "To have the live check-in code on the Attendance slide, press **Present with the live code** and show the slides from the portal. Press C to bring the code back on any slide for people who come late. Google Slides can't show a live code, so its Attendance slide has a button that opens it.",
+      "Changed something in Google Slides afterward? Bring the deck back in under **Present GBody Slides**. This page only presents what's on it.",
+      "Your work is kept in this browser until the next time you open that meeting. It isn't shared with the rest of E-Board, so share the finished slides instead.",
+    ] }),
+  "/lead/present": () => ({
+    why: "Shows your Google Slides from the portal, with the live check-in code on them.",
+    steps: [
+      "Pick the meeting and paste the link to your deck. In Google Slides it has to be shared with **Anyone with the link**. Rather not? Press **Use a PDF instead**.",
+      "The portal finds your attendance slide and puts the code there, over any old one. To move it, drag the box, or pick another slide and press **Put the code on slide** or **Give it its own slide after slide**.",
+      "Keep editing in Google Slides. Press **Get the latest** to bring the changes in, even in the middle of presenting. If you moved the code yourself, it stays with its slide.",
+      "Press **Present**. The slides open in a second window: move that one to the big screen and make it full screen. Yours has the next slide, your notes, a timer and how many people have checked in.",
+      "Check-in opens the first time the code is on the big screen, if it's time. Trying the slides out the day before won't open it.",
+      "Arrow keys or a clicker change slides. Press C to bring the code up on any slide, and B for a black screen.",
+      "Afterward, people who missed the meeting get the slides with their make-up form. Under **For people who missed it** you can see who opened them, which slides they looked at and for how long.",
+    ] }),
   "/lead/slides": () => ({
     why: "Turns a project tracker entry into an editable PowerPoint slide for G-Body.",
     steps: [
@@ -165,7 +192,7 @@ const WORDS: Record<Stop["to"], (me: Me) => Words> = {
       decides && "Forgot to run it? Open the past meeting and press **Take attendance**. Anyone you leave blank is marked absent.",
       decides && "To fix one person, press **Change** beside their name and say why. They can see the reason. You can't change your own.",
       decides && "Decide requests under **Excuses**. The person is notified, with your note.",
-      board && "Under **Make-up forms**, read why someone missed G-Body and decide whether the absence still counts.",
+      board && "Under **Make-up forms**, read why someone missed G-Body, see how much of the slides they looked at, and decide whether the absence still counts.",
       (u.oversees || u.execLeadOf.length > 0) && "**Attendance grid** shows everyone's record on one page, with absences against the limit.",
       admin && "**Turnout** compares how many people came to each meeting.",
       f.geofence && decides && "To check location at check-in, add the meeting's latitude and longitude when you edit it.",
@@ -269,4 +296,167 @@ export function roleOf(me: Me): string {
   const u = me.user, role = u.isStaff ? "a portal admin" : u.isBoard ? "an E-Board member" : u.isLead ? "a subteam lead" : u.isAdvisor ? "an advisor" : u.execLeadOf.length ? "an exec team lead" : u.isNew ? "a nEWB" : "a member";
   const exec = me.execTeams.find((s) => s.id === u.execTeamId)?.name, on = [...me.subteams.filter((s) => u.subteamIds.includes(s.id)).map((s) => s.name), ...(exec ? [`the ${exec} exec team`] : [])];
   return on.length ? `${role} on ${list(on)}` : role;
+}
+
+/* ---------- Pages you reach from another page ---------- */
+
+const DETAIL: [match: RegExp, title: string, words: (me: Me) => Words][] = [
+  [/^\/attendance\/makeup\/./, "Make-up form", () => ({
+    why: "Catch up on a G-Body you missed, then tell E-Board why.",
+    steps: ["Go through the slides with **Next**, or swipe. **Make it bigger** fills your screen, and turning your phone sideways makes them bigger still.", "The line under the slides says which ones you still have to look at. A slide counts after 3 seconds.", "E-Board can see which slides you opened and for how long.", "Fill in the form and press **Send to E-Board**. It's due the day after the meeting. You can still send it later, but it's marked late."] })],
+  [/^\/manage$/, "Manage", (me) => { const { admin } = can(me); return {
+    why: "Everything you run, on one page.",
+    steps: ["Each line opens a page. What's listed depends on the teams you lead and your role.", "**Help** on any of those pages explains that one.", admin && "The **Admin** list is only for portal admins."] }; }],
+  [/^\/walkthrough$/, "Walkthrough", () => ({
+    why: "A guided tour of the portal, and help for every page.",
+    steps: ["Start a walkthrough to go through your pages one step at a time. You can leave and pick it up again.", "Or open any page listed here to read how it works.", "Nothing you do in a practice step is saved."] })],
+  [/^\/work\/./, "One piece of work", (me) => { const { own, runs, reads } = can(me); return {
+    why: own ? "Read what's asked, do it, and hand it in here." : "What was asked for, and who has handed it in.",
+    steps: [
+      own && "Tick each step under **Your work** as you finish it. Ticks save on their own.",
+      own && "Add a note, a file or a link. If it says **Upload required**, a link alone isn't enough.",
+      own && "**Save progress** keeps your work, but your lead can't see it yet. **Hand in** sends it.",
+      own && "Handed it in too soon? Press **Change what I handed in**. That works until your lead reviews it.",
+      own && "If you're doing it with other people, whoever hands it in does it for everyone.",
+      runs && "Under **Everyone's work**, press **Review** beside a name to give feedback and a score.",
+      runs && "**Carry over** makes a copy due next week for only the people who haven't finished.",
+      runs && "**Edit** changes the task, who it's for or when it's due. Once someone has handed it in, hide it instead of deleting it.",
+      reads && !runs && "Under **Everyone's work**, press **Open** to read what someone handed in. Leads do the scoring.",
+    ] }; }],
+  [/^\/lead\/attendance\/./, "One meeting", (me) => { const { decides, rules: { attendance: a } } = can(me); return {
+    why: decides ? "Run check-in, watch who arrives, and fix anyone's attendance." : "Who was expected at this meeting, and who came.",
+    steps: [
+      decides && `Press **Open check-in** and put the code on the big screen. People can check in from ${times(a.opensBeforeMin, "minute")} before the start until the meeting ends.`,
+      decides && "Closed the code by accident? **Show the code** brings it back.",
+      "The list updates by itself as people check in.",
+      decides && "Press **Change** beside one name, or **Edit attendance** to do the whole list. Each change needs a reason, and the person can see it.",
+      decides && "Once check-in has run, anyone who never checked in and has no excuse is marked absent when the meeting ends.",
+      decides && "A flagged check-in still counts. Mark that person yourself to clear the flag.",
+      decides && "You can't change your own attendance. Someone else who runs the meeting does that.",
+    ] }; }],
+  [/^\/lead\/members\/./, "One member", (me) => { const { runs } = can(me); return {
+    why: "One person's attendance, standing, reflections, tasks and notes.",
+    steps: [
+      "Their absences are at the top, then their standing and what's in the way of passing.",
+      "Press **Read** beside a reflection to see their answers.",
+      runs && "After a one-on-one, press **Add a check-in note**. It's private to leads, E-Board and advisors unless you tick **Share with them**.",
+      runs && "When they present or run a workshop, press **Log a presentation**. It counts toward their grade.",
+    ] }; }],
+  [/^\/issues\/[^/]+\/triage$/, "Triage", (me) => { const { runs } = can(me); return {
+    why: "New issues from members, waiting for someone to sort them.",
+    steps: [runs ? "Open an issue and give it a **Status** to accept it. It moves to the board." : "Your new issues wait here until a lead gives them a status.", runs && "If it isn't needed, set the status to canceled or duplicate.", "Issues that leads create skip this page."] }; }],
+  [/^\/issues\/([^/]+\/cycles|cycle)\/./, "One cycle", (me) => { const { own, runs } = can(me); return {
+    why: "One sprint: what's in it, who's doing it, and how far along it is.",
+    steps: [
+      own && "If your subteam grades cycles, press **Submit cycle** before it ends. Your lead gets a snapshot of the issues assigned to you.",
+      own && "You can submit again until your lead reviews it. It uses your issues as they are then.",
+      "On the chart, the dashed line is all the work and the solid line is what's finished. When they meet, the cycle is done.",
+      "**By person** shows each person's share.",
+      runs && "**Edit cycle** changes its name, dates or length. Review submissions from **Open the deliverable to review**.",
+    ] }; }],
+  [/^\/issues\/[^/]+\/cycles$/, "Cycles", (me) => { const { runs } = can(me); return {
+    why: "Sprints that run Monday to Sunday.",
+    steps: ["Open the one marked **Current** to see this sprint's work.", "Unfinished issues move to the next cycle by themselves.", runs && "**Plan cycles to the end of the semester** makes them all at once. **New cycle** adds one."] }; }],
+  [/^\/issues\/[^/]+\/projects\/./, "One project", (me) => { const { u, own, runs } = can(me); return {
+    why: "A group of issues that lead to one outcome.",
+    steps: ["The bar shows how many of its issues are done.", "**Milestones** split it into stages with their own dates.", (own || u.isStaff) && "To add an issue, open that issue and choose this project under **Project**.", (own || u.isStaff) && "**Edit** changes its dates, lead and milestones.", runs && "Deleting a project keeps its issues."] }; }],
+  [/^\/issues\/[^/]+\/projects$/, "Projects", (me) => { const { u, own } = can(me); return {
+    why: "Bigger pieces of work, each made of several issues.",
+    steps: ["Open one to see its issues and milestones.", (own || u.isStaff) && "Press **New project** to start one. Give it a start and target date so it shows on the **Roadmap**."] }; }],
+  [/^\/issues\/[^/]+\/roadmap$/, "Roadmap", () => ({
+    why: "Every project on a timeline for the semester.",
+    steps: ["Each bar is a project, filled in as its issues are finished. Open one for details.", "The red line is today.", "On a phone, swipe the chart sideways to see later months.", "A project needs a start or target date to show up here."] })],
+  [/^\/issues\/[^/]+\/settings$/, "Tracker settings", (me) => { const { runs } = can(me); return {
+    why: "How one subteam's issue tracker works.",
+    steps: [
+      !runs && "Only this subteam's leads can change these.",
+      runs && "**Issue key** is the short name in front of each issue's number, such as SWD-12.",
+      runs && "Tick **Cycles replace weekly deliverables** to have members submit their cycle instead of uploading work.",
+      runs && "**Statuses** are the stages an issue moves through. **Labels** and **Issue templates** are optional.",
+      runs && "**Import from Linear** brings existing issues across. Running it again updates them without making copies.",
+      runs && "**Keep in sync** connects Linear and GitHub, so changes there show up here.",
+    ] }; }],
+  [/^\/issues\/[^/]+$/, "A subteam's issues", (me) => { const { u, own } = can(me), work = own || u.isStaff; return {
+    why: "Everything one subteam is working on.",
+    steps: [
+      "**Active** is what's being done now. **Backlog** is for later. **All** includes finished work.",
+      "Use the filter box to find an issue by its title or ID.",
+      "Open an issue to read it, comment, or see its files.",
+      work && "Press **New issue** to add something. Give it a clear title. The rest is optional.",
+      work && "Tick several issues to change them all at once.",
+      "**Cycles**, **Projects** and **Roadmap** show the same issues by sprint, by goal and over time.",
+    ] }; }],
+  [/^\/issue\/./, "One issue", (me) => { const { u, own, runs } = can(me), work = own || u.isStaff; return {
+    why: "One thing to do, with its status, files and discussion.",
+    steps: [
+      work && "Change its **Status** as you go, so others know where it stands. On a phone, that's below the discussion.",
+      work && "Set yourself as the **Assignee** when you take it on.",
+      work && "Write updates under **Activity**. Press **Comment** to post one.",
+      work && "Split bigger work with **Add sub-issue**.",
+      work && "Add drawings and photos with **Edit files**.",
+      !work && "You can read everything here. Only the subteam's members can change it.",
+      runs && "**Archive** hides an issue without losing it.",
+    ] }; }],
+];
+
+/* ---------- Common questions ---------- */
+
+/** What people get stuck on, for the pages a member uses most. */
+export interface Question { q: string; a: string }
+const QUESTIONS: Partial<Record<string, (me: Me) => (Question | false)[]>> = {
+  "/": (me) => { const { u } = can(me); return [
+    { q: "A friend has pages I don't. Why?", a: "What you see depends on your subteam and your role. If something's missing, ask your subteam lead." },
+    { q: "How do I get to the other pages?", a: "On a phone, press **Menu** at the top. On a computer, the pages are listed across the top." },
+    !!u.memberId && { q: "Will I get an email when something's due?", a: "Check **Due soon** and the bell. Decisions, feedback and deadlines show up there." },
+  ]; },
+  "/checkin": () => [
+    { q: "It says the code isn't right.", a: "The code changes every 20 seconds. Type the one that's on the screen now." },
+    { q: "I checked in, but nothing happened.", a: "You'll see a blue screen welcoming you to the meeting. If you didn't, check in again. Doing it twice does no harm." },
+    { q: "My phone is dead.", a: "Tell whoever is running the meeting before you leave. They can mark you by hand." },
+  ],
+  "/attendance": () => [
+    { q: "I was there, but it says I was absent.", a: "Tell the person who ran the meeting, or your subteam lead. They can change it, and you'll see their note under **History**." },
+    { q: "I sent an excuse. What happens now?", a: "It says **Waiting for a decision** until someone decides. Then you get a notification." },
+    { q: "I don't need my excuse any more.", a: "Press **Withdraw** beside it while it's still waiting." },
+  ],
+  "/work": (me) => (can(me).own ? [
+    { q: "I handed in the wrong thing.", a: "Open it and press **Change what I handed in**. That works until your lead reviews it. After that, ask them to reopen it." },
+    { q: "I missed the due date.", a: "You can still hand it in. It's marked late." },
+    { q: "It won't let me hand in.", a: "Add a note, a file or a link first, or tick every step. Some work needs an uploaded file, and says so at the top." },
+  ] : []),
+  "/tasks": () => [
+    { q: "I finished, but there's no Mark done button.", a: "It's an exec team task. Tell the person who gave it to you, and they'll mark it done." },
+    { q: "I marked the wrong one done.", a: "Press **Reopen** beside it." },
+  ],
+  "/canvas": (me) => (can(me).own ? [{ q: "I marked it done. Why isn't it confirmed?", a: "It's confirmed the next time the Canvas gradebook is uploaded here. You don't need to do anything else." }] : []),
+  "/onboarding/team": (me) => (can(me).u.isNew ? [
+    { q: "I can't find my group.", a: "Groups may not be set yet. Once they are, yours says (yours) beside its name." },
+    { q: "It says someone saved a newer version.", a: "A teammate saved while you were writing. Copy your text, reload the page, and add it to theirs." },
+    { q: "We missed the deadline.", a: "Each week's update closes on Sunday at 11:59 PM, New York time. Write the next one, and tell your lead." },
+  ] : []),
+  "/onboarding/subteam": (me) => (can(me).u.isNew ? [
+    { q: "One item has no button.", a: "Your lead signs that one off. Tell them once you've done it." },
+    { q: "I marked something done by mistake.", a: "Press **Undo** beside it." },
+  ] : []),
+  "/grades": () => [
+    { q: "Is this my real grade?", a: "No, it's an estimate from what's recorded here. Canvas has the official record." },
+    { q: "Something looks wrong.", a: "Ask your subteam lead. They can check what's been recorded." },
+  ],
+  "/development": () => [{ q: "Can I change a reflection after I send it?", a: "Yes. Press **Edit** beside it." }],
+};
+QUESTIONS["/work/"] = QUESTIONS["/work"];
+
+/* ---------- Finding the right help ---------- */
+
+export interface Guide { title: string; why: string; steps: string[]; /** Something else done on the same page, such as assigning work. */ also?: { title: string; steps: string[] }; questions: Question[] }
+const ANY: Words = { why: "This page isn't in the guide yet.", steps: ["Go to **Home** to start again."] };
+/** Someone followed a link to a page that isn't one of theirs. */
+const NOT_THEIRS: Guide = { title: "Not in your menu", why: "This page is for another role, or it's turned off right now.", steps: ["Go to **Home** to get back to your own pages.", "If you should have it, ask your subteam lead."], questions: [] };
+/** The help for whatever page is open. */
+export function guideFor(me: Me, pathname: string): Guide {
+  const path = pathname.replace(/(.)\/+$/, "$1"), stops = chapters(me).flatMap((c) => c.stops), clean = (w: Words) => ({ why: w.why, steps: w.steps.filter((x): x is string => !!x) });
+  if (path in WORDS && !stops.some((s) => s.to === path)) return NOT_THEIRS;
+  const known = path in WORDS, d = known ? undefined : DETAIL.find(([re]) => re.test(path));
+  const words = clean(known ? WORDS[path as Stop["to"]](me) : d?.[2](me) ?? ANY), assign = path === "/work" ? stops.find((s) => s.to === "/work?assign=1") : undefined;
+  return { ...words, title: d?.[1] ?? stops.find((s) => s.to === path)?.title ?? "Help", ...(assign ? { also: { title: assign.title, steps: assign.steps } } : {}), questions: (QUESTIONS[path.startsWith("/work/") && path !== "/work/plan" ? "/work/" : path]?.(me) ?? []).filter((x): x is Question => !!x) };
 }

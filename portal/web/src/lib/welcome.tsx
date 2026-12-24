@@ -37,8 +37,8 @@ export function Welcome({ name, greeting, isNew }: { name: string; greeting: str
   </div>;
 }
 
-/** Shown once, right after a check-in goes through: blue fills the screen, a check draws itself, and the meeting's name rises in. Tap or press a key to skip. */
-export function Arrived({ name, kind, team, meeting, at }: { name: string; kind: MeetingKind; team: string | null; meeting: string; at: number }) {
+/** Shown once, right after a check-in goes through: blue fills the screen, a check draws itself, and the meeting's name and theirs rise in. Tap or press a key to skip. */
+export function Arrived({ name, kind, team, meeting, at, practice }: { name: string; kind: MeetingKind; team: string | null; meeting: string; at: number; /** From the walkthrough, so it says nothing was recorded. */ practice?: boolean }) {
   const [stage, setStage] = useState<"in" | "out" | "gone">("in");
   useEffect(() => {
     if (stage !== "in") return;
@@ -52,9 +52,9 @@ export function Arrived({ name, kind, team, meeting, at }: { name: string; kind:
     <div className="welcome-inner flex flex-col items-center px-6 text-center">
       <svg viewBox="0 0 64 64" className="arrive-check size-18" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><circle cx="32" cy="32" r="29" pathLength="1" /><path d="M20 33.5 28.5 42 45 24.5" pathLength="1" /></svg>
       <p className="welcome-line mt-8 text-lg text-white/85"><span style={{ animationDelay: "480ms" }}>Welcome to</span></p>
-      <p className="mt-1 flex max-w-[16ch] flex-wrap justify-center gap-x-[0.25em] font-display text-[3.25rem] leading-[1.05] tracking-[-0.02em] sm:text-[4.75rem]">{big!.split(" ").map((w, i) => <span key={i} className="welcome-line pb-2"><span style={{ animationDelay: `${580 + i * 90}ms` }}>{w}</span></span>)}</p>
+      <p className="mt-1 flex max-w-[16ch] flex-wrap justify-center gap-x-[0.25em] font-display text-[3.25rem] leading-[1.05] tracking-[-0.02em] sm:text-[4.75rem]">{[...`${big},`.split(" "), name.split(" ")[0]!].map((w, i) => <span key={i} className="welcome-line max-w-full pb-2"><span className="!whitespace-normal [overflow-wrap:anywhere]" style={{ animationDelay: `${580 + i * 90}ms` }}>{w}</span></span>)}</p>
       {small && <p className="welcome-line mt-1 text-lg text-white/85"><span style={{ animationDelay: "800ms" }}>{small}</span></p>}
-      <p className="welcome-line mt-8 text-white/85"><span style={{ animationDelay: "1000ms" }}>{name.split(" ")[0]}, you're checked in at {fmt(at, { hour: "numeric", minute: "2-digit" })}</span></p>
+      <p className="welcome-line mt-8 text-white/85"><span style={{ animationDelay: "1000ms" }}>{practice ? "This was practice. Nothing was recorded." : `You're checked in at ${fmt(at, { hour: "numeric", minute: "2-digit" })}`}</span></p>
     </div>
   </div>;
 }

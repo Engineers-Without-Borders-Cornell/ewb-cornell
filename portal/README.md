@@ -62,7 +62,7 @@ In [Google Cloud](https://console.cloud.google.com), create a project called `EW
 3. Under **Clients**, create a **Web application** client. Add your portal's address (no slash at the end) as an **Authorized JavaScript origin**. Leave **Authorized redirect URIs** empty: sign-in uses Google's popup. If Google ever says `redirect_uri_mismatch`, someone has changed the button to a redirect.
 4. Copy the client ID. It's used in step 5. Sign-in doesn't use the client secret.
 
-The portal asks members only for their name and email, so Google doesn't need to review it. It accepts `cornell.edu` accounts only, and only people on the roster.
+The portal asks members only for their name and email, so Google doesn't need to review it. E-Board members who send slides to Google Slides are also asked to let the portal add files to their Drive (`drive.file`). That covers only files the portal adds, and Google doesn't review it either. It accepts `cornell.edu` accounts only, and only people on the roster.
 
 ### 4. Google Drive, where files are kept
 
@@ -159,11 +159,40 @@ Subteam leads fill in **Manage > Project tracker** each week, due Saturday at 11
 
 `public/ewb-template.pptx` is the EWB Cornell Template cut down to its title layout. To change the look, edit that layout in PowerPoint and save over the file. It's public, so keep anything private out of it.
 
+### The whole G-Body deck
+
+**Manage > GBody Slide Generator** is for E-Board. It fills in the date, the assignments due in the next four weeks and each subteam's latest submitted tracker entry. All of E-Board gets what every subteam did and what's next, but never drafts or what a team found difficult, and the trackers themselves stay limited to each subteam's own people. E-Board adds the rest: the question of the day, announcements, sign-up forms, photos, leaderboards. Long lists carry on to another slide.
+
+- **Send to Google Slides** puts the deck in the person's own Drive, straight from their browser. The portal's server never sees the file or the permission. It needs the **Google Drive API** turned on in the same Google Cloud project as sign-in (step 4 above). It can't be tried on localhost, where there's no real Google client ID.
+- **Download PowerPoint** makes the same deck as a `.pptx`.
+- **Manage > Present GBody Slides** brings an edited deck back from Google Slides and presents it with the live code on it. See [Presenting from Google Slides](#presenting-from-google-slides).
+- **Present with the live code** shows the deck from the portal (`/present/gbody/<meeting>`), with the real rotating code on the Attendance slide. Arrow keys and clickers work, **C** shows the code over any slide and **F** goes full screen. It presents the draft in that browser, so edits made in Google Slides aren't in it.
+- Google Slides and PowerPoint can't show a live page, and a picture of the code would expire in under a minute. Their Attendance slide has a button to `/present/attendance/<meeting>`, which goes straight to the full-screen code.
+- Both open check-in by themselves, but only from ten minutes before the meeting (or whatever Semester settings says). An open check-in marks everyone who didn't scan absent, so rehearsing the slides must never start one (`web/src/lib/live.tsx`).
+- Drafts, pictures included, are kept in that browser only (`web/src/lib/keep.ts`).
+- The look comes from past decks and is set in `web/src/lib/deck.ts`: Source Serif 4 and Montserrat, in red or EWB blue. The preview and the file are drawn from the same list of boxes, so change it once.
+
+### Presenting from Google Slides
+
+**Manage > Present GBody Slides** (E-Board) copies a deck into the portal as a PDF, one per meeting, and **Get the latest** refreshes it.
+
+- **Getting the deck.** The Worker asks Google for its own export (`/api/meetings/google/<id>/pdf`), which works when the deck is shared with anyone who has the link. It also reads the PowerPoint export for speaker notes and keeps only the text. For a deck made by the generator, the browser can ask for it with the person's `drive.file` permission instead, which needs the Google Drive API turned on. A PDF from a computer always works, without notes.
+- **The live code.** The browser reads each slide's text, finds the attendance slide, and covers an old code or the space under the title. With no such slide, the code gets its own. A spot someone picked by hand follows its slide by title when the deck is refreshed. The rules are in `shared/deck.ts`.
+- **Presenting.** `/present/slides/<meeting>` is the big screen and `/present/slides/<meeting>/presenter` is the presenter's. They stay in step through the browser, so both have to be open in the same browser. Only the big screen opens check-in, and only once it's time.
+- **People who missed it.** After the meeting, anyone marked absent, excused or waiting on an excuse can open the slides at `/attendance/makeup/<meeting>`. Speaker notes are never sent to them. The portal records when they opened the slides and the seconds each one was on screen, in `deck_views`. A slide counts after 3 seconds, a page left alone for 2 minutes stops counting, and the total can't grow faster than the clock. What they'd seen is copied onto the make-up form when they send it.
+- **Storage.** Only the latest PDF is kept. The weekly cleanup removes replaced copies.
+
 ### The walkthrough
 
-`/walkthrough` lists every page the signed-in person can open and takes them through each one, with the steps at the top of the page. Home offers it until someone starts it or says no, and it stays in the account menu. Progress is kept in the browser, so nothing is stored about who has taken it.
+Home offers a short walkthrough of the basics until someone starts it or says no. It runs as small cards along the bottom of the phone, over the real pages, and outlines the thing each card talks about. People press the real menu and tabs, answer two questions, and check in with a practice code that never leaves the browser. Leads and admins have a second or third set for the pages they run. `/walkthrough` (in the account menu) lists them all. Progress is kept in the browser, so nothing is stored about who has taken it.
 
-It reads the same lists as the menu (`web/src/lib/nav.ts`), so it always matches someone's role and what's turned on. **When you add a page or rename a button, update its steps in `web/src/lib/walkthrough.ts`.** A page with no steps fails `npm run typecheck`.
+**Help**, at the top of every page, explains the page that's open. "Show me" beside a step points at the real button. Full-screen presenting views don't have it.
+
+- `web/src/lib/walkthrough.ts`: the help for each page, and common questions.
+- `web/src/lib/cards.ts`: the walkthrough's cards. Keep each to about 25 words.
+- `web/src/lib/coach.tsx`: the card, the outline and the Help sheet.
+
+It reads the same lists as the menu (`web/src/lib/nav.ts`), so it always matches someone's role and what's turned on. **When you add a page or rename a button, update both files.** `npm test` fails if a page has no help, or if the help names a button that isn't in the app.
 
 ### Who sees what
 

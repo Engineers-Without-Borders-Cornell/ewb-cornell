@@ -1,12 +1,11 @@
 import { useEffect, useState } from "react";
 import { api, type ApiError, client, useApi } from "../lib/api.ts";
+import { askGoogle, loadGoogle } from "../lib/google.ts";
 import { Button, Load, Notice } from "../lib/ui.tsx";
 import { greetNext } from "../lib/welcome.tsx";
 
 const APPLY = "https://ewbcornell.org/apply/";
 type Config = { clientId: string; dev: { personId: string; name: string }[] | null };
-interface TokenClient { initTokenClient(o: { client_id: string; scope: string; hd: string; prompt: string; callback: (r: { access_token?: string; error?: string }) => void; error_callback: (e: { type: string }) => void }): { requestAccessToken(): void } }
-declare global { interface Window { google?: { accounts: { oauth2: TokenClient } } } }
 
 /** `held` is set when someone scanned a check-in code before signing in. */
 export function Login({ held }: { held?: string }) {
@@ -28,10 +27,6 @@ export function Login({ held }: { held?: string }) {
   </Frame>;
 }
 
-let script: Promise<void> | null = null;
-/** Loads Google's script once. A failed load is forgotten, so pressing the button tries again. */
-const loadGoogle = () => script ??= new Promise<void>((done, fail) => { const s = document.createElement("script"); s.src = "https://accounts.google.com/gsi/client"; s.async = true; s.onload = () => done(); s.onerror = () => { script = null; s.remove(); fail(); }; document.head.append(s); });
-
 /**
  * Our own button, so it never changes. Google's ready-made one swaps in the person's name and email, and Google refuses clicks on it when it's hidden under another.
  * This opens Google's account popup, which needs only the portal's address under "Authorized JavaScript origins" in Google Cloud.
@@ -39,15 +34,7 @@ const loadGoogle = () => script ??= new Promise<void>((done, fail) => { const s 
  */
 function GoogleButton({ clientId, busy, onToken, onError }: { clientId: string; busy: boolean; onToken: (token: string) => void; onError: (message: string | null) => void }) {
   useEffect(() => { loadGoogle().catch(() => {}); }, []);
-  async function open() {
-    onError(null);
-    try { await loadGoogle(); } catch { return onError("Google sign-in didn't load. Check your connection, or turn off a blocker for this page."); }
-    window.google!.accounts.oauth2.initTokenClient({
-      client_id: clientId, scope: "openid email profile", hd: "cornell.edu", prompt: "select_account",
-      callback: (r) => r.access_token ? onToken(r.access_token) : onError(r.error === "access_denied" ? null : "Google sign-in didn't finish. Please try again."),
-      error_callback: (e) => onError(e.type === "popup_failed_to_open" ? "Your browser blocked Google's window. Allow pop-ups for this page, then try again." : e.type === "popup_closed" ? null : "Google sign-in didn't finish. Please try again."),
-    }).requestAccessToken();
-  }
+  async function open() { onError(null); try { const token = await askGoogle(clientId, "openid email profile", "select_account"); if (token) onToken(token); } catch (e) { onError((e as Error).message); } }
   return <Button kind="plain" className="w-full gap-3 text-base" busy={busy} onClick={open}>{!busy && <GoogleLogo />}{busy ? "Signing you in" : "Continue with Google"}</Button>;
 }
 

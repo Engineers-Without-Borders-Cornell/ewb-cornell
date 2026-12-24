@@ -1,3 +1,4 @@
+import type { SlidesRecord, Spot } from "../../shared/deck.ts";
 import { sql } from "drizzle-orm";
 import { index, integer, primaryKey, real, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqlite-core";
 import type { AttendanceStatus, Course, Flag, MeetingKind, Role } from "../../shared/enums.ts";
@@ -102,6 +103,8 @@ export const makeupForms = sqliteTable("makeup_forms", {
   id: id(), meetingId: text().notNull().references(() => meetings.id), memberId: text().notNull().references(() => members.id),
   reason: text().notNull(), breakoutResponse: text().notNull(), questions: text(), dueAt: at().notNull(), submittedAt: at().notNull(),
   decision: text().$type<"pending" | "restored" | "not_restored">().notNull().default("pending"), decidedBy: text(), decidedAt: at(), decisionNote: text(),
+  /** How much of the slides they had looked at when they sent it. Null if there were none. */
+  slides: text({ mode: "json" }).$type<SlidesRecord>(),
 }, (t) => [uniqueIndex("makeup_once").on(t.meetingId, t.memberId), index("makeup_decision").on(t.decision, t.meetingId), index("makeup_member").on(t.memberId)]);
 
 /* ---------- Files and deliverables ---------- */
@@ -113,12 +116,26 @@ export const files = sqliteTable("files", {
   status: text().$type<"uploading" | "ready" | "deleted">().notNull(), createdAt: at().notNull(),
 }, (t) => [index("files_owner").on(t.ownerPersonId), index("files_status").on(t.status, t.createdAt), index("files_semester").on(t.semesterId)]);
 
-export type AttachTo = "submission" | "group_update" | "checklist" | "phase" | "canvas" | "ticket" | "deliverable";
+export type AttachTo = "submission" | "group_update" | "checklist" | "phase" | "canvas" | "ticket" | "deliverable" | "deck";
 export const attachments = sqliteTable("attachments", {
   id: id(), entityType: text().$type<AttachTo>().notNull(), entityId: text().notNull(),
   kind: text().$type<"file" | "drive" | "linear" | "github" | "link">().notNull(),
   fileId: text().references(() => files.id), url: text(), driveFileId: text(), label: text(), sort: integer().notNull().default(0),
 }, (t) => [index("attachments_entity").on(t.entityType, t.entityId), index("attachments_file").on(t.fileId)]);
+
+/** A G-Body's slides, kept as a PDF. The file is also attached to the meeting, which is what stops the cleanup removing it. */
+export const decks = sqliteTable("decks", {
+  meetingId: text().primaryKey().references(() => meetings.id), fileId: text().notNull().references(() => files.id), sourceUrl: text(),
+  pages: integer().notNull(), ratio: real().notNull(), titles: text({ mode: "json" }).$type<string[]>().notNull(), notes: text({ mode: "json" }).$type<string[]>().notNull(),
+  /** Where the live check-in code goes. */
+  spot: text({ mode: "json" }).$type<Spot>().notNull(), /** People who missed the meeting can open them. */ shared: bool().notNull().default(true),
+  updatedAt: at().notNull(), updatedBy: text().notNull(),
+});
+/** Seconds on each slide, for people catching up on a meeting they missed. */
+export const deckViews = sqliteTable("deck_views", {
+  meetingId: text().notNull().references(() => meetings.id), memberId: text().notNull().references(() => members.id),
+  openedAt: at().notNull(), lastAt: at().notNull(), seconds: text({ mode: "json" }).$type<number[]>().notNull(),
+}, (t) => [primaryKey({ columns: [t.meetingId, t.memberId] }), index("deck_views_member").on(t.memberId)]);
 
 /** subteamId null means everyone. */
 export const deliverables = sqliteTable("deliverables", {

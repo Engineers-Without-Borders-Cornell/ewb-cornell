@@ -1,9 +1,11 @@
 import { IconAlertTriangle, IconDeviceMobile } from "@tabler/icons-react";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 import { ATTENDANCE, type AttendanceStatus, EXCUSE_CATEGORIES, EXCUSE_LABEL, KIND_LABEL, type MeetingKind } from "@shared/enums.ts";
 import { etDate, etToMs, fmt, HOUR, MIN, msToEtInput } from "@shared/time.ts";
+import { describeViewing, type SlidesRecord } from "@shared/deck.ts";
 import { api, useApi, useSend } from "../lib/api.ts";
+import { CatchUp, type CatchUpRef, type Slides } from "../lib/catchup.tsx";
 import type { Excuse, History, Limit, Meeting, MyAttendance } from "../lib/types.ts";
 import { Actions, Badge, Button, Card, cx, Dialog, Empty, Field, LIMIT, LinkButton, Load, Notice, Page, Select, STATUS, StatusBadge, Table, Tabs, useMe, useNow } from "../lib/ui.tsx";
 import { LimitCards } from "./home.tsx";
@@ -11,20 +13,20 @@ import { LimitCards } from "./home.tsx";
 const EXCUSE_TONE = { pending: "brand", approved: "good", denied: "bad", withdrawn: "plain" } as const;
 export const ExcuseBadge = ({ s }: { s: Excuse["status"] }) => <Badge tone={EXCUSE_TONE[s]}>{s === "pending" ? "Waiting for a decision" : s[0]!.toUpperCase() + s.slice(1)}</Badge>;
 
-export function HistoryTable({ history, onMakeup }: { history: History[]; onMakeup?: (h: History) => void }) {
+export function HistoryTable({ history, own }: { history: History[]; own?: boolean }) {
   if (!history.length) return <Empty>No meetings recorded yet.</Empty>;
   return <Table label="Attendance history" head={["Meeting", "When", "Status", ""]}>{history.map((h) => <tr key={h.meetingId} className={cx(h.cancelled && "text-muted line-through")}><td className="cell font-medium">{h.title}</td><td className="cell whitespace-nowrap">{fmt(h.startsAt)}</td><td className="cell"><StatusBadge s={h.status} />{h.note && <p className="mt-1 text-xs text-muted">{h.note}</p>}</td>
-    <td className="cell">{h.makeupOpen && onMakeup ? <Button small kind="plain" onClick={() => onMakeup(h)}>Make-up form</Button> : h.makeupAt ? <span className="text-xs text-muted">Make-up {h.makeupAt > h.makeupDue ? "sent late" : "sent"}; {h.makeup === "restored" ? "absence restored" : h.makeup === "not_restored" ? "absence still counts" : "with E-Board"}</span> : null}</td></tr>)}</Table>;
+    <td className="cell">{h.makeupOpen && own ? <Link to={`/attendance/makeup/${h.meetingId}`} className="inline-flex min-h-11 items-center font-medium text-brand-ink underline-offset-4 hover:underline sm:min-h-9">Make-up form</Link> : h.makeupAt ? <span className="text-xs text-muted">Make-up {h.makeupAt > h.makeupDue ? "sent late" : "sent"}; {h.makeup === "restored" ? "absence restored" : h.makeup === "not_restored" ? "absence still counts" : "with E-Board"}</span> : null}</td></tr>)}</Table>;
 }
 
 export function MyAttendancePage() {
-  const q = useApi<MyAttendance>("/attendance/me"), [ask, setAsk] = useState(false), [form, setForm] = useState<History | null>(null);
+  const q = useApi<MyAttendance>("/attendance/me"), [ask, setAsk] = useState(false);
   const pull = useSend((id: string) => api(`/excuses/${id}/withdraw`, { method: "POST" }), "Request withdrawn.");
   return <Page title="Attendance" lead="Only unexcused absences use up your allowance." actions={<><LinkButton to="/checkin">Check in</LinkButton><Button kind="plain" onClick={() => setAsk(true)}>Request an excuse</Button></>}><Load q={q}>{(d) => <>
     <LimitCards limits={d.limits} />
     {d.excuses.length > 0 && <Card title="Your excuse requests"><ul className="divide-y divide-line border-t border-line">{d.excuses.map((e) => <li key={e.id} className="flex flex-wrap items-start justify-between gap-2 py-3"><div><p className="font-medium">{e.meeting} <span className="text-sm font-normal text-muted">{fmt(e.startsAt)}</span></p><p className="text-sm text-muted">{EXCUSE_LABEL[e.category]}: {e.details}</p>{e.decisionNote && <p className="mt-1 text-sm">Note: {e.decisionNote}</p>}</div><div className="flex items-center gap-2"><ExcuseBadge s={e.status} />{e.status === "pending" && <Button small kind="quiet" onClick={() => pull.mutate(e.id)}>Withdraw</Button>}</div></li>)}</ul></Card>}
-    <Card title="History"><HistoryTable history={d.history} onMakeup={setForm} /></Card>
-    {ask && <ExcuseForm history={d.history} onClose={() => setAsk(false)} />}{form && <MakeupForm h={form} onClose={() => setForm(null)} />}</>}</Load></Page>;
+    <Card title="History"><HistoryTable history={d.history} own /></Card>
+    {ask && <ExcuseForm history={d.history} onClose={() => setAsk(false)} />}</>}</Load></Page>;
 }
 function ExcuseForm({ history, onClose }: { history: History[]; onClose: () => void }) {
   const now = useNow(), q = useApi<Meeting[]>(`/meetings?from=${Math.floor(now / HOUR) * HOUR}`), [v, set] = useState({ meetingId: "", category: "illness", details: "" });
@@ -37,15 +39,25 @@ function ExcuseForm({ history, onClose }: { history: History[]; onClose: () => v
     <Field label="Details" hint="Only the people who decide this can read it. Studying for a prelim and Greek life events aren't accepted reasons.">{(p) => <textarea {...p} required rows={4} className="input" value={v.details} onChange={(e) => set({ ...v, details: e.target.value })} />}</Field>
     <Actions><Button kind="plain" onClick={onClose}>Cancel</Button><Button type="submit" busy={send.isPending}>Send request</Button></Actions></form></Dialog>;
 }
-function MakeupForm({ h, onClose }: { h: History; onClose: () => void }) {
-  const now = useNow(), [v, set] = useState({ reason: "", breakoutResponse: "", questions: "" }), send = useSend(() => api(`/meetings/${h.meetingId}/makeup`, { method: "PUT", body: v }), "Sent to E-Board.");
-  return <Dialog title={`Make-up form: ${h.title}`} onClose={onClose}><form className="space-y-4" onSubmit={(e) => { e.preventDefault(); send.mutate(undefined, { onSuccess: onClose }); }}>
-    <Notice tone={now > h.makeupDue ? "warn" : "brand"}>{now > h.makeupDue ? `This was due ${fmt(h.makeupDue)}, so it will be marked late.` : `Due ${fmt(h.makeupDue)}.`} E-Board reads your reason and decides whether the absence still counts.</Notice>
-    {h.slidesUrl && <p className="text-sm"><a className="link font-medium" href={h.slidesUrl} target="_blank" rel="noreferrer">Open that week's slides</a></p>}
-    <Field label="Why did you miss it?">{(p) => <textarea {...p} required rows={2} className="input" value={v.reason} onChange={(e) => set({ ...v, reason: e.target.value })} />}</Field>
-    <Field label={h.breakoutTopic ? `Your take on the breakout: ${h.breakoutTopic}` : "Your take on that week's breakout or presentation"}>{(p) => <textarea {...p} required rows={5} className="input" value={v.breakoutResponse} onChange={(e) => set({ ...v, breakoutResponse: e.target.value })} />}</Field>
-    <Field label="Questions about the announcements (optional)">{(p) => <textarea {...p} rows={2} className="input" value={v.questions} onChange={(e) => set({ ...v, questions: e.target.value })} />}</Field>
-    <Actions><Button kind="plain" onClick={onClose}>Cancel</Button><Button type="submit" busy={send.isPending}>Send</Button></Actions></form></Dialog>;
+/** Where someone who missed a G-Body catches up: the slides first, then the form. */
+export function MakeupPage() {
+  const { id } = useParams(), q = useApi<MyAttendance>("/attendance/me"), s = useApi<Slides>(`/meetings/${id}/slides`), h = q.data?.history.find((x) => x.meetingId === id);
+  // The slides are kept as they were when the page opened, so saving time on them doesn't restart the count.
+  const [slides, setSlides] = useState<Slides | null>(null); useEffect(() => { if (s.data) setSlides((x) => (x?.deck?.fileId === s.data.deck?.fileId ? x ?? s.data : s.data)); }, [s.data]);
+  return <Page title={h ? `Make-up for ${h.title}` : "Make-up form"} lead={h && fmt(h.startsAt)}><Load q={q}>{() => !h || !["absent", "pending", "excused"].includes(h.status) || h.kind !== "gbody" ? <Empty>There's nothing to make up for this meeting.</Empty> : <Makeup h={h} slides={slides} failed={!!s.error} />}</Load></Page>;
+}
+function Makeup({ h, slides, failed }: { h: History; slides: Slides | null; failed: boolean }) {
+  const now = useNow(), me = useMe(), viewer = useRef<CatchUpRef>(null), [seen, setSeen] = useState<number[]>([]), [v, set] = useState({ reason: "", breakoutResponse: "", questions: "" }), deck = slides?.deck, left = deck ? deck.pages - seen.length : 0;
+  const send = useSend(async () => { await viewer.current?.flush(); return api(`/meetings/${h.meetingId}/makeup`, { method: "PUT", body: v }); }, "Sent to E-Board.");
+  return <>{h.makeupOpen && !me.readOnly && <Notice tone={now > h.makeupDue ? "warn" : "brand"}>{now > h.makeupDue ? `This was due ${fmt(h.makeupDue)}, so it will be marked late.` : `Due ${fmt(h.makeupDue)}.`} E-Board reads your reason and decides whether the absence still counts.</Notice>}
+    {deck ? <Card title="Look through the slides"><p className="mb-4 max-w-[65ch] text-sm text-muted">E-Board can see which slides you opened and for how long.</p><CatchUp key={deck.fileId} ref={viewer} meetingId={h.meetingId} deck={deck} seconds={slides.seconds} onSeen={setSeen} /></Card>
+      : failed ? <Notice tone="warn">The slides didn't load. Reload the page to try again.</Notice> : slides && h.slidesUrl ? <Card title="Look through the slides"><p><a className="link font-medium" href={h.slidesUrl} target="_blank" rel="noreferrer">Open that week's slides</a></p></Card> : null}
+    <Card title="Your form">{h.makeupAt ? <p>You sent this {fmt(h.makeupAt)}. {h.makeup === "restored" ? "E-Board restored the absence, so it doesn't count toward your limit." : h.makeup === "not_restored" ? "E-Board decided the absence still counts." : "E-Board hasn't decided yet. You'll get a notification."}</p> : me.readOnly ? <p>{me.semester.name} is archived, so the form can't be sent.</p> : <form className="max-w-2xl space-y-5" onSubmit={(e) => { e.preventDefault(); send.mutate(); }}>
+      <Field label="Why did you miss it?">{(p) => <textarea {...p} required maxLength={2000} rows={2} className="input" value={v.reason} onChange={(e) => set({ ...v, reason: e.target.value })} />}</Field>
+      <Field label={h.breakoutTopic ? `Your take on the breakout: ${h.breakoutTopic}` : "Your take on that week's breakout or presentation"}>{(p) => <textarea {...p} required maxLength={5000} rows={5} className="input" value={v.breakoutResponse} onChange={(e) => set({ ...v, breakoutResponse: e.target.value })} />}</Field>
+      <Field label="Questions about the announcements (optional)">{(p) => <textarea {...p} maxLength={2000} rows={2} className="input" value={v.questions} onChange={(e) => set({ ...v, questions: e.target.value })} />}</Field>
+      {deck && left > 0 && <p className="text-sm text-muted">{left === deck.pages ? "You haven't looked at the slides yet." : `You haven't looked at ${left} of the ${deck.pages} slides yet.`} You can still send this.</p>}
+      <Button type="submit" busy={send.isPending}>Send to E-Board</Button></form>}</Card></>;
 }
 
 /* ---------- Leads and E-Board ---------- */
@@ -85,7 +97,7 @@ export function MeetingPage() {
   const { id } = useParams(), me = useMe(), now = useNow(), go = useNavigate(), q = useApi<Roster>(`/meetings/${id}/roster`, 15_000), [mark, setMark] = useState<Roster["rows"][number] | null>(null), [find, setFind] = useState(""), [params] = useSearchParams(), [editing, setEditing] = useState(params.get("edit") === "1");
   const open = useSend(() => api<{ sessionId: string }>(`/meetings/${id}/session`, { method: "POST" }));
   return <Load q={q}>{(d) => { const m = d.meeting, past = now >= m.endsAt, came = d.rows.filter((r) => r.status === "present" || r.status === "late").length, flagged = d.rows.filter((r) => r.flagged), canEdit = d.canRun && !m.cancelled && !me.readOnly, started = now >= m.startsAt - me.semester.settings.attendance.opensBeforeMin * MIN;
-    return <Page title={m.title} lead={`${fmt(m.startsAt)}${m.location ? `, ${m.location}` : ""}`} actions={canEdit && !editing && <>{started && <Button kind={past && !d.session ? "main" : "plain"} onClick={() => setEditing(true)}>{past && !d.session ? "Take attendance" : "Edit attendance"}</Button>}{!past && <Button busy={open.isPending} onClick={() => open.mutate(undefined, { onSuccess: (r) => go(`/present/session/${(r as { sessionId: string }).sessionId}`) })}>{d.session ? "Show the code" : "Open check-in"}</Button>}</>}>
+    return <Page title={m.title} lead={`${fmt(m.startsAt)}${m.location ? `, ${m.location}` : ""}`} actions={!editing && <>{m.kind === "gbody" && me.user.isBoard && !m.cancelled && <LinkButton plain to={`/lead/present?meeting=${m.id}`}>Slides</LinkButton>}{canEdit && started && <Button kind={past && !d.session ? "main" : "plain"} onClick={() => setEditing(true)}>{past && !d.session ? "Take attendance" : "Edit attendance"}</Button>}{canEdit && !past && <Button busy={open.isPending} onClick={() => open.mutate(undefined, { onSuccess: (r) => go(`/present/session/${(r as { sessionId: string }).sessionId}`) })}>{d.session ? "Show the code" : "Open check-in"}</Button>}</>}>
       {m.cancelled && <Notice>This meeting is cancelled. It counts for no one.</Notice>}
       {flagged.length > 0 && <Notice tone="warn" title={`${flagged.length} check-in${flagged.length === 1 ? "" : "s"} to look at`}>{flagged.map((f) => f.name).join(", ")}. Nobody was blocked. Mark each person yourself to clear the flag.</Notice>}
       {editing && canEdit && started ? <HandEdit d={d} past={past} onClose={() => setEditing(false)} /> : <Card title={`${came} of ${d.rows.length} ${past ? "came" : "checked in"}`} actions={<input className="input !w-48" aria-label="Find a person" placeholder="Find a person" value={find} onChange={(e) => setFind(e.target.value)} />}>
@@ -136,11 +148,11 @@ function Excuses() {
     {e.canDecide && <div className="flex gap-2">{e.status !== "approved" && <Button small onClick={() => { setNote(""); setOn({ e, approve: true }); }}>Approve</Button>}{e.status !== "denied" && <Button small kind="plain" onClick={() => { setNote(""); setOn({ e, approve: false }); }}>Deny</Button>}</div>}</div></li>)}</ul> : <Empty>Nothing waiting. Requests from your members will show up here.</Empty>}</Load>
     {on && <Dialog title={`${on.approve ? "Approve" : "Deny"} ${on.e.name}'s excuse?`} onClose={() => setOn(null)}><Field label="Note to them (optional)">{(p) => <textarea {...p} rows={3} className="input" value={note} onChange={(x) => setNote(x.target.value)} />}</Field><Actions><Button kind="plain" onClick={() => setOn(null)}>Cancel</Button><Button kind={on.approve ? "main" : "danger"} busy={send.isPending} onClick={() => send.mutate(undefined, { onSuccess: () => setOn(null) })}>{on.approve ? "Approve" : "Deny"}</Button></Actions></Dialog>}</Card>;
 }
-interface Makeup { id: string; memberId: string; name: string; subteam: string | null; meeting: string; startsAt: number; breakoutTopic: string | null; reason: string; breakoutResponse: string; questions: string | null; dueAt: number; submittedAt: number; decision: "pending" | "restored" | "not_restored" }
+interface Makeup { id: string; memberId: string; name: string; subteam: string | null; meeting: string; startsAt: number; breakoutTopic: string | null; reason: string; breakoutResponse: string; questions: string | null; dueAt: number; submittedAt: number; decision: "pending" | "restored" | "not_restored"; slides: SlidesRecord | null }
 function Makeups() {
   const me = useMe(), [all, setAll] = useState(false), q = useApi<Makeup[]>(`/makeups${all ? "?all=1" : ""}`), send = useSend((v: { id: string; restore: boolean }) => api(`/makeups/${v.id}/decision`, { body: { restore: v.restore } }), "Decided. They've been notified.");
   return <Card title="Make-up forms" actions={<Button small kind="quiet" onClick={() => setAll(!all)}>{all ? "Show waiting only" : "Show all"}</Button>}><p className="mb-3 text-sm text-muted">Restoring an absence means it no longer counts toward the limit. Decide based on the reason they gave.</p><Load q={q}>{(list) => list.length ? <ul className="divide-y divide-line border-t border-line">{list.map((f) => <li key={f.id} className="space-y-2 py-4 text-sm"><div className="flex flex-wrap items-center gap-2"><p className="text-base font-medium">{f.name}</p><span className="text-muted">{f.subteam}; {f.meeting}, {fmt(f.startsAt)}</span>{f.submittedAt > f.dueAt ? <Badge tone="warn" icon={IconAlertTriangle}>Sent late</Badge> : <Badge tone="good">On time</Badge>}{f.decision !== "pending" && <Badge>{f.decision === "restored" ? "Restored" : "Still counts"}</Badge>}</div>
-    <p><b>Reason:</b> {f.reason}</p><p><b>{f.breakoutTopic ?? "Breakout"}:</b> {f.breakoutResponse}</p>{f.questions && <p><b>Questions:</b> {f.questions}</p>}{me.user.isBoard && !me.readOnly && f.memberId !== me.user.memberId && <div className="flex gap-2"><Button small busy={send.isPending} onClick={() => send.mutate({ id: f.id, restore: true })}>Restore the absence</Button><Button small kind="plain" busy={send.isPending} onClick={() => send.mutate({ id: f.id, restore: false })}>Keep it counted</Button></div>}</li>)}</ul> : <Empty>No forms waiting.</Empty>}</Load></Card>;
+    <p><b>Reason:</b> {f.reason}</p><p><b>{f.breakoutTopic ?? "Breakout"}:</b> {f.breakoutResponse}</p>{f.questions && <p><b>Questions:</b> {f.questions}</p>}{f.slides && <p className={cx(f.slides.openedAt === null && "font-medium text-warn")}><b>Slides:</b> {describeViewing(f.slides)}.</p>}{me.user.isBoard && !me.readOnly && f.memberId !== me.user.memberId && <div className="flex gap-2"><Button small busy={send.isPending} onClick={() => send.mutate({ id: f.id, restore: true })}>Restore the absence</Button><Button small kind="plain" busy={send.isPending} onClick={() => send.mutate({ id: f.id, restore: false })}>Keep it counted</Button></div>}</li>)}</ul> : <Empty>No forms waiting.</Empty>}</Load></Card>;
 }
 function Turnout() {
   const q = useApi<{ id: string; title: string; kind: MeetingKind; startsAt: number; subteam: string | null; exec: string | null; attended: number; total: number; flagged: number }[]>("/attendance/turnout"), [kind, setKind] = useState<MeetingKind>("gbody");

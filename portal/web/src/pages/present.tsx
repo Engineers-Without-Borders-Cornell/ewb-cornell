@@ -1,37 +1,29 @@
 import { IconArrowLeft, IconArrowRight, IconArrowUp, IconList, IconMaximize, IconNotes, IconX } from "@tabler/icons-react";
-import qrcode from "qrcode-generator";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router";
-import type { PDFDocumentProxy } from "pdfjs-dist";
-import workerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
 import { addDays, fmt } from "@shared/time.ts";
-import { api, ApiError, useApi } from "../lib/api.ts";
+import { api, useApi } from "../lib/api.ts";
 import type { Attachment, PresentItem } from "../lib/types.ts";
 import { isDxf } from "../lib/attach.tsx";
 import { DxfView } from "../lib/dxf.tsx";
+import { codeNote, useAwake, useLive, useMeetingCode } from "../lib/live.tsx";
+import { pdf } from "../lib/pdf.ts";
 import { cx, Load, toast, useNow } from "../lib/ui.tsx";
 
 const full = () => { if (document.fullscreenElement) document.exitFullscreen(); else document.documentElement.requestFullscreen?.().catch(() => toast("This browser won't go full screen.", true)); };
 
 /* ---------- Check-in code ---------- */
 
-interface Live { meeting: { id: string; title: string; startsAt: number; endsAt: number; location: string | null }; checkedIn: number; flagged: number; expected: number; opensAt: number; state: "open" | "closed" | "early"; token?: string; code?: string; nextInMs?: number }
-export function PresentSession() {
-  const { id } = useParams(), go = useNavigate(), [d, setD] = useState<Live | null>(null), [err, setErr] = useState<ApiError | null>(null), last = useRef(0);
-  // Asks for a new code the moment the old one rotates. The screen is projected, so it never shows who or how many have checked in: leads see that on the meeting page.
-  useEffect(() => {
-    let stop = false, timer = 0;
-    const tick = async () => {
-      let wait = 4000;
-      try { const r = await api<Live>(`/sessions/${id}/live`); if (stop) return; setD(r); setErr(null); last.current = Date.now(); if (r.nextInMs) wait = Math.min(4000, r.nextInMs + 150); }
-      catch (e) { if (stop) return; setErr(e as ApiError); wait = 3000; }
-      timer = window.setTimeout(tick, wait);
-    };
-    tick(); let lock: WakeLockSentinel | undefined; const keep = () => { if (document.visibilityState === "visible") navigator.wakeLock?.request("screen").then((l) => { lock = l; }).catch(() => {}); }; keep(); document.addEventListener("visibilitychange", keep);
-    return () => { stop = true; clearTimeout(timer); lock?.release(); document.removeEventListener("visibilitychange", keep); };
-  }, [id]);
-  const svg = useMemo(() => { if (!d?.token) return null; const q = qrcode(0, "M"); q.addData(`${location.origin}/checkin?t=${d.token}`); q.make(); return q.createSvgTag({ scalable: true, margin: 2 }); }, [d?.token]);
-  const stale = err && Date.now() - last.current > 25_000;
+/** The link on the Attendance slide lands here: one press from Google Slides to the live code. */
+export function PresentMeetingCode() {
+  const { id } = useParams(), go = useNavigate(), c = useMeetingCode(id!, true);
+  if (c.sid) return <Code id={c.sid} />;
+  return <div className="grid min-h-dvh place-items-center p-6 text-center">{c.err ? <Load q={{ error: c.err }}>{() => null}</Load> : <div><h1>{c.meeting?.title}</h1><p role="status" className="mt-3 text-xl">{c.canRun ? codeNote(c.state, c.opensAt) : "Only the people who run this meeting can show its code."}</p><button className="link mt-6 min-h-11" onClick={() => go(`/lead/attendance/${id}`)}>See the meeting</button></div>}</div>;
+}
+export const PresentSession = () => <Code id={useParams().id!} />;
+// The screen is projected, so it never shows who or how many have checked in: leads see that on the meeting page.
+function Code({ id }: { id: string }) {
+  const go = useNavigate(), { d, err, svg, stale } = useLive(id); useAwake();
   if (!d) return <div className="grid min-h-dvh place-items-center p-6"><Load q={{ error: err }}>{() => null}</Load></div>;
   return <div className="flex min-h-dvh flex-col bg-white p-4 sm:p-6"><header className="flex items-start justify-between gap-4"><div><h1 className="!text-2xl sm:!text-4xl">{d.meeting.title}</h1><p className="text-muted sm:text-xl">{fmt(d.meeting.startsAt)}{d.meeting.location ? `, ${d.meeting.location}` : ""}</p></div><div className="flex gap-1"><button className="rounded-lg p-2.5 hover:bg-page" aria-label="Full screen" onClick={full}><IconMaximize aria-hidden /></button><button className="rounded-lg p-2.5 hover:bg-page" aria-label="Close" onClick={() => go(`/lead/attendance/${d.meeting.id}`)}><IconX aria-hidden /></button></div></header>
     {err && <p role="alert" className="mt-3 rounded-lg bg-warn-soft px-4 py-2 font-medium text-warn">{stale ? "Lost the connection, so this code has expired. Trying again…" : "Connection hiccup. Trying again…"}</p>}
@@ -42,13 +34,6 @@ export function PresentSession() {
 
 /* ---------- Meeting mode ---------- */
 
-const docs = new Map<string, Promise<PDFDocumentProxy>>();
-/** Loads a PDF once and keeps it, so the next one is ready before it's needed. */
-function pdf(fileId: string) {
-  let p = docs.get(fileId);
-  if (!p) { p = import("pdfjs-dist").then((m) => { m.GlobalWorkerOptions.workerSrc = workerUrl; return m.getDocument({ url: `/api/files/${fileId}` }).promise; }); p.catch(() => docs.delete(fileId)); docs.set(fileId, p); }
-  return p;
-}
 const kindOf = (a: Attachment | null) => !a ? "notes" : isDxf(a) ? "dxf" : a.mime === "application/pdf" ? "pdf" : /^image\/(png|jpeg|gif|webp)/.test(a.mime ?? "") ? "image" : a.mime?.startsWith("video/") ? "video" : a.driveFileId ? "drive" : "other";
 interface Slide { item: PresentItem; att: Attachment | null }
 
