@@ -89,3 +89,21 @@ jobs:
             + (if env.OK == "true" then {} else {message: "See the Backup run on GitHub"} end)')
           sig=$(printf %s "$body" | openssl dgst -sha256 -hmac "$OPS_KEY" -hex | sed 's/^.* //')
           curl -fsS --retry 3 -H "content-type: application/json" -H "x-signature: $sig" --data-raw "$body" "$PORTAL_URL/api/ops/backup-report"
+      # A second copy in EWB's Cornell shared drive. It comes last, so if it fails the run turns red but the backup above still counts.
+      - name: Copy to the Cornell shared drive
+        if: ${{ !cancelled() && steps.backup.outcome == 'success' && vars.SHARED_DRIVE_ID != '' }}
+        env:
+          RCLONE_CONFIG_CORNELL_TYPE: drive
+          RCLONE_CONFIG_CORNELL_SCOPE: drive.file
+          RCLONE_CONFIG_CORNELL_TEAM_DRIVE: ${{ vars.SHARED_DRIVE_ID }}
+          RCLONE_CONFIG_CORNELL_CLIENT_ID: ${{ secrets.DRIVE_CLIENT_ID }}
+          RCLONE_CONFIG_CORNELL_CLIENT_SECRET: ${{ secrets.DRIVE_CLIENT_SECRET }}
+          DRIVE_REFRESH_TOKEN: ${{ secrets.DRIVE_REFRESH_TOKEN }}
+        run: |
+          set -euo pipefail
+          RCLONE_CONFIG_CORNELL_TOKEN=$(jq -nc '{access_token:"expired",token_type:"Bearer",refresh_token:env.DRIVE_REFRESH_TOKEN,expiry:"2020-01-01T00:00:00Z"}')
+          export RCLONE_CONFIG_CORNELL_TOKEN
+          out="$RUNNER_TEMP/out"; to="cornell:EWB Portal Backups (encrypted)"
+          # Many people can open this drive, so only encrypted files may ever go in it.
+          if [ -z "$(ls "$out")" ] || ls "$out" | grep -qv '\.age$'; then echo "Expected only encrypted files to copy." >&2; exit 1; fi
+          { rclone copy "$out" "$to" && rclone check "$out" "$to" --one-way; } 2>&1 | sed -E 's#https?://[^ "]*#[link removed]#g'

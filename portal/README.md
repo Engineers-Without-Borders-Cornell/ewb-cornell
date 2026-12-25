@@ -251,7 +251,7 @@ Importing never removes anyone. When someone leaves, open them on the roster and
 
 ## Backups and restoring
 
-`.github/workflows/portal-backup.yml`, in the repository's main folder, runs on Sunday nights once `BACKUP_PUBLIC_KEY` is set. GitHub pauses scheduled runs in a public repository after 60 days without activity, so check on it after long breaks. It exports the database, encrypts it, and copies it to **EWB Portal Backups** in the club's Drive. It only ever adds files. It also reports to the portal, which shows the result under **Exports and backups** and warns E-Board if backups stop or the Drive passes 80%.
+`.github/workflows/portal-backup.yml`, in the repository's main folder, runs on Sunday nights once `BACKUP_PUBLIC_KEY` is set. GitHub pauses scheduled runs in a public repository after 60 days without activity, so check on it after long breaks. It exports the database, encrypts it, and copies it to **EWB Portal Backups** in the club's Drive. If `SHARED_DRIVE_ID` is set, it then puts a second copy in **EWB Portal Backups (encrypted)** in EWB's Cornell shared drive. If only that second copy fails, the run on GitHub turns red but the portal still says the backup worked. It only ever adds files. It also reports to the portal, which shows the result under **Exports and backups** and warns E-Board if backups stop or the Drive passes 80%.
 
 ### Set it up
 
@@ -271,6 +271,7 @@ Run `node scripts/backup-setup.ts <link to the shared drive>` and it does steps 
 |---|---|
 | `BACKUP_PUBLIC_KEY` | The `age1…` line from step 1. It's safe to show |
 | `PORTAL_URL` | The portal's address, no slash at the end |
+| `SHARED_DRIVE_ID` | Optional. The last part of the Cornell shared drive's link. ewbcornell@gmail.com has to be able to add files there |
 | `BACKUP_FREQUENCY` | Optional. `monthly` runs it on the first Sunday only |
 
 4. Open **Actions → Portal backup → Run workflow** and check that it appears in the portal. Then delete `private/drive-secrets.json`.
