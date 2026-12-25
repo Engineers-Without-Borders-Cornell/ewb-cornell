@@ -152,7 +152,8 @@ To change the database, edit `worker/db/schema.ts`, run `npm run db:generate`, r
 3. **Roster → Import a CSV.** You see every change before anything is saved. A semester can't go live with an empty roster.
 4. Add the G-Body dates in **Meetings**, skipping breaks. Subteam leads add their own.
 5. Open **Member info → Form links** and check the headshot folder, resume folder and Canvas safety course that the beginning-of-semester form points to. They live in the semester's settings, not in this public repository, and a new semester starts with a copy. To load them from a file instead: `npm run form-links -- private/form-links.json --remote`.
-6. Press **Make it live**. The old semester's final standings are saved and it becomes read-only. Anyone not on the new roster can no longer sign in.
+6. Open **Handover** while you're still viewing the new semester. It lists any subteam, exec team or E-Board gap. Notes from past leaders are already there.
+7. Press **Make it live**. The old semester's final standings are saved and it becomes read-only. Anyone not on the new roster can no longer sign in.
 
 ### Account details and the beginning-of-semester form
 
@@ -173,6 +174,18 @@ To change the database, edit `worker/db/schema.ts`, run `npm run db:generate`, r
 - Calendar apps can't sign in, so the signed link is the key. Never put grades, absences or excuses on it. **Reset link** replaces it. Someone taken off the roster gets an empty calendar.
 - The app decides how often to check. Google can take up to a day, and only adds a calendar from a link on a computer.
 - Links are signed with `SESSION_KEY`. Changing that key breaks everyone's link, so they'd have to add their calendar again.
+
+### Handing over a role
+
+**Manage > Handover** is for everyone with a leadership role: E-Board, subteam leads, exec team leads and portal admins.
+
+- **Notes** belong to the role, not the person or the semester. Whoever has the role next finds them, along with what the subteam sent in at the end of last semester (never "What was difficult"). Only people with that role and portal admins can read them. The audit log keeps every earlier version.
+- **Hand over** (portal admins) moves a role, and anything else ticked with it, in one step. An E-Board position moves with its title. Someone who now leads a subteam they weren't on is added to it, and their main subteam stays the same. The other person can keep the role for a while to train them.
+- An admin can hand over their own roles, but can't give themselves any. Portal admin access can be given at the same time. It's only taken away on **Roster**, by another admin, so there's always one.
+- The top of the page lists gaps: roles nobody has, a single admin, admins who aren't on this semester's roster, and roles with no notes.
+- Two weeks before the semester ends, everyone whose notes haven't changed for a month gets a reminder.
+
+Notes are filed under the role's name (`subteam:domestic`, `eboard:president`). Renaming a subteam copies its notes to the new name. Changing an E-Board title on the roster starts a new set. The old title stays on the list as a position nobody has until someone clears its notes. The code is in `worker/access/handover.ts`, and the tests are in `test/handover.test.ts`.
 
 ### Project tracker and GBody slides
 
@@ -309,10 +322,10 @@ Uploaded files live in the club's Drive and **have no automatic second copy**. A
 Every semester:
 
 - [ ] Review the owners of the GitHub organization and remove people who have left.
-- [ ] Review portal admins. Keep at least two.
+- [ ] Review portal admins. Keep at least two, and make sure both are on this semester's roster. Warnings about backups only go to admins who are.
 - [ ] Check that the last backup worked, and how full the Drive is.
 
-When E-Board changes, also:
+When E-Board, leads or the person who looks after the portal change, start in the portal: **Manage > Handover** moves the roles and shows what's missing. Do that while the outgoing people can still answer questions. When E-Board changes, also:
 
 - [ ] Change the ewbcornell@gmail.com password, and set its recovery phone and email to the incoming E-Board.
 - [ ] Sign that account out of other devices, and replace its two-factor method and backup codes.

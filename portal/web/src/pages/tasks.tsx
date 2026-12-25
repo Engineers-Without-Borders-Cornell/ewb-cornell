@@ -13,7 +13,7 @@ interface Team { team: Person; members: Person[]; tasks: TeamTask[] }
 
 export const TaskState = ({ x }: { x: Pick<Task, "completedAt" | "dueAt"> }) => { const now = useNow(); return x.completedAt ? <Badge tone="good" icon={IconCheck}>Done</Badge> : x.dueAt && x.dueAt < now ? <Badge tone="bad" icon={IconAlertTriangle}>Past due</Badge> : <Badge>To do</Badge>; };
 /** Notes often hold a folder or a doc, so links open. */
-const Details = ({ text }: { text: string }) => <>{text.split(/(https?:\/\/[^\s<>"]*[^\s<>".,;:!?)])/).map((x, i) => (i % 2 ? <a key={i} href={x} target="_blank" rel="noreferrer" className="link break-words">{x}</a> : x))}</>;
+export const Details = ({ text }: { text: string }) => <>{text.split(/(https?:\/\/[^\s<>"]*[^\s<>".,;:!?)])/).map((x, i) => (i % 2 ? <a key={i} href={x} target="_blank" rel="noreferrer" className="link break-words">{x}</a> : x))}</>;
 const due = (at: number | null) => (at ? `Due ${fmt(at)}` : "No due date");
 const useFinish = () => useSend((v: { id: string; done: boolean }) => api(`/tasks/${v.id}`, { method: "PUT", body: { done: v.done } }));
 

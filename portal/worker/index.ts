@@ -13,6 +13,7 @@ import type { Env } from "./env.ts";
 import { hmac } from "./lib/crypto.ts";
 import { type App, conflict, forbidden, tooBig, unauthorized } from "./lib/http.ts";
 import { adminRoutes } from "./routes/admin.ts";
+import { handoverRoutes } from "./routes/handover.ts";
 import { attendanceRoutes } from "./routes/attendance.ts";
 import { cookieOpts, isLocal, publicRoutes, SESSION, sessionRoutes } from "./routes/auth.ts";
 import { developmentRoutes, onboardingRoutes } from "./routes/development.ts";
@@ -102,7 +103,7 @@ const MODULES: [Flag, string[]][] = [
 for (const [flag, paths] of MODULES) for (const p of paths) app.use(`/${p}/*`, async (c, next) => { requireFlag(c.var.ctx, flag); await next(); });
 /** Onboarding is closed to everyone but nEWBs, leads, E-Board, advisors and admins. */
 for (const p of MODULES.find(([f]) => f === "onboarding")![1]) app.use(`/${p}/*`, async (c, next) => { requireOnboarding(c.var.ctx); await next(); });
-for (const r of [sessionRoutes, adminRoutes, fileRoutes, attendanceRoutes, workRoutes, onboardingRoutes, developmentRoutes, gradeRoutes, canvasRoutes, progressRoutes, ticketRoutes, profileRoutes]) app.route("/", r);
+for (const r of [sessionRoutes, adminRoutes, fileRoutes, attendanceRoutes, workRoutes, onboardingRoutes, developmentRoutes, gradeRoutes, canvasRoutes, progressRoutes, ticketRoutes, profileRoutes, handoverRoutes]) app.route("/", r);
 
 export { app };
 export default {

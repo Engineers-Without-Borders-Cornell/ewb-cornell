@@ -9,6 +9,7 @@ import { newId } from "../lib/crypto.ts";
 import { bad, conflict, forbidden, notFound } from "../lib/http.ts";
 import { audit, type Ctx, isStaff, requireAdmin, requireSeesAll, requireStaff } from "./context.ts";
 import { allGrades } from "./grades.ts";
+import { copyNotes } from "./handover.ts";
 
 /** Some actions reach beyond one semester, so demo mode can look but not touch. */
 function notInDemo(c: Ctx) { if (c.user.demo) throw forbidden("That would change the real portal. Leave demo mode first."); }
@@ -99,6 +100,7 @@ export async function saveSubteam(c: Ctx, id: string | null, v: { name: string; 
   const sid = id ?? newId(c.now);
   await runAll(c.db, [
     id ? c.db.update(t.subteams).set({ ...v, slug }).where(eq(t.subteams.id, id)) : c.db.insert(t.subteams).values({ id: sid, semesterId: c.semester.id, slug, sort: subteams.length, ...v }),
+    !!before && before.slug !== slug && copyNotes(c, before.name, v.name),
     audit(c, { action: "subteam.save", entityType: "subteam", entityId: sid, before, after: v }),
   ]);
 }

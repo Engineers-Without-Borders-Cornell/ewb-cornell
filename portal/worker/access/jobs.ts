@@ -1,6 +1,6 @@
 import { and, desc, eq, sql } from "drizzle-orm";
 import type { Settings } from "../../shared/settings.ts";
-import { DAY, etDate, etParts, fmt, weekOf } from "../../shared/time.ts";
+import { addDays, DAY, etDate, etParts, fmt, weekOf } from "../../shared/time.ts";
 import { type Db, openDb, runAll } from "../db/index.ts";
 import * as t from "../db/schema.ts";
 import type { Env } from "../env.ts";
@@ -8,6 +8,7 @@ import { broadcast, notifyFrom } from "../lib/notify.ts";
 import { closeDueSessions } from "./attendance.ts";
 import { cleanupAuth } from "./auth.ts";
 import { cleanupFiles } from "./files.ts";
+import { remindHandover } from "./handover.ts";
 import { rollCycles } from "./tickets.ts";
 
 type Sem = typeof t.semesters.$inferSelect;
@@ -71,6 +72,7 @@ export async function tick(env: Env, now: number) {
     await cleanupAuth(env, now);
     await cleanupFiles(env, now);
     if (s) await warnOps(db, s, now);
+    if (s && p.date >= addDays(s.endsOn, -14) && p.date <= s.endsOn && (await once(db, "handover", s.id, now))) await remindHandover(db, s, now);
     await db.delete(t.jobRuns).where(sql`${t.jobRuns.job} <> 'backup' and ${t.jobRuns.at} < ${now - 30 * DAY}`);
   }
 }

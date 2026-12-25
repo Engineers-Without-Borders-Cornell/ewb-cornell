@@ -68,6 +68,8 @@ const CARDS: Record<Stop["to"], (me: Me) => (Bit | false)[]> = {
   "/calendar": () => [{ text: "Put your meetings, due dates and birthdays in Apple or Google Calendar. You add it once, and it updates itself.", find: "Calendar" }],
   "/semester-form": () => [{ text: "Everyone fills this in once a semester. It saves as you go, so you can stop and come back.", find: "Semester form" }],
   "/lead/info": () => [{ text: "See who still has to fill in their details or form, and **Remind** them. Website changes are flagged at the top.", find: "Form links" }],
+  "/lead/handover": (me) => [{ text: "Leave notes for whoever has your role next. They stay with the role, so add to them as you go.", find: "Write notes|Edit notes" },
+    me.user.isStaff && { text: "When a role changes hands, press **Hand over** and choose the next person. Gaps are listed at the top.", find: "Hand over|Every role" }],
   "/work/plan": (me) => [{ text: `Last week, this week and next, side by side.${who(me).runs ? " **Carry over** gives unfinished work another week." : ""}`, find: "Carry over|This week" }],
   "/lead/review": () => [{ text: "Work waiting for your feedback, oldest first. Press **Open**, then **Review** beside the person's name." }],
   "/lead/members": (me) => [{ text: `A page for each person on your teams.${who(me).runs ? " After a one-on-one, open theirs and add a check-in note." : ""}`, find: "Name" }],

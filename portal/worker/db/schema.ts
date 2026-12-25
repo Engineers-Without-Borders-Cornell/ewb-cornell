@@ -40,6 +40,14 @@ export const adminGrants = sqliteTable("admin_grants", {
   personId: text().primaryKey().references(() => people.id), grantedBy: text(), at: at().notNull(),
 });
 
+/** What a leader leaves for whoever has the role next. It belongs to the role, so it outlives the semester and the person. Only that role's holders and admins may read it. */
+export const handoverNotes = sqliteTable("handover_notes", {
+  /** "subteam:domestic", "eboard:president", "admin". See roleKey in access/handover.ts. */
+  roleKey: text().primaryKey(), roleName: text().notNull(),
+  does: text().notNull().default(""), ongoing: text().notNull().default(""), contacts: text().notNull().default(""), places: text().notNull().default(""), advice: text().notNull().default(""),
+  version: integer().notNull().default(1), updatedBy: text().notNull(), updatedAt: at().notNull(),
+});
+
 export const subteams = sqliteTable("subteams", {
   id: id(), semesterId: text().notNull().references(() => semesters.id), name: text().notNull(), slug: text().notNull(),
   sort: integer().notNull().default(0), active: bool().notNull().default(true),

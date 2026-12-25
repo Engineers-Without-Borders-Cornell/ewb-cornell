@@ -61,6 +61,7 @@ const tpl = { name: "Bug", title: "", description: "", priority: 0, estimate: nu
 const dl = { subteamId: "s1", title: "New", description: "", kind: "weekly", weekOf: week, dueAt: now, points: 5, isMajor: false, uploadRequired: false, published: false };
 const snap = { project: "Garden", partners: "", goal: "", phase: "", mentor: "", milestone: "" }, entry = { writtenBy: "lead1", summary: "s", did: "", wentWell: "", difficult: "", decisions: "", nextActions: "", lookingAhead: "", submit: true };
 const task = (who: string) => ({ memberIds: [who], title: "t", details: "", dueAt: null });
+const notes = { does: "Run the build", ongoing: "", contacts: "", places: "", advice: "" };
 const CASES: Case[] = [
   // Reading one member's record: themselves, the people who run a subteam they're on, and admins
   ["GET", "/attendance/member/ann", undefined, ["ann", ...read1], "/attendance/member/:id"],
@@ -149,6 +150,9 @@ const CASES: Case[] = [
   // Account details and semester forms. Leads and advisors never see anyone else's.
   ["GET", "/account", undefined, "all"], ["GET", "/account/calendar", undefined, "all"], ["POST", "/account/calendar/reset", undefined, "all"], ["GET", "/semester-form", undefined, mem], ["PUT", "/semester-form", { answers: BLANK_FORM, submit: false }, mem.filter((w) => w !== "advisor")],
   ["GET", "/member-info", undefined, board], ["GET", "/member-info/ann", undefined, board, "/member-info/:id"], ["GET", "/member-info/export", undefined, board], ["POST", "/member-info/remind", {}, board], ["GET", "/member-info/website/export", undefined, board], ["POST", "/member-info/website/done", { people: [] }, board], ["PUT", "/member-info/links", NO_LINKS, board],
+  // Handover notes: only for people with that role, and admins. Moving a role is an admin's job; ann has none to give, so allowed means 409 here.
+  ["GET", "/handover", undefined, ["lead1", "lead1b", "lead2", "exec1", "board", "root"]], ["PUT", "/handover/subteam:domestic", { ...notes, version: 0 }, ["lead1", "lead1b", "root"], "/handover/:key"], ["PUT", "/handover/exec:talent", { ...notes, version: 0 }, ["exec1", "root"], "/handover/:key"],
+  ["PUT", "/handover/admin", { ...notes, version: 0 }, admin, "/handover/:key"], ["POST", "/handover/move", { from: "ann", to: "bob", roles: [{ role: "subteam_lead", scopeId: "s1" }], keep: false }, admin],
   // Administration
   ["GET", "/roster", undefined, admin], ["POST", "/roster/import", { apply: false, rows: [{ netid: "zz1", name: "Z" }] }, admin], ["PATCH", "/members/ann", { credits: 2 }, admin, "/members/:id"], ["DELETE", "/members/ann", undefined, admin, "/members/:id"], ["PUT", "/flags/canvas", { enabled: true }, admin, "/flags/:key"],
   ["PATCH", "/semesters/sem", { name: "Test Term" }, admin, "/semesters/:id"], ["POST", "/semesters", { name: "n", startsOn: "2030-01-01", endsOn: "2030-05-01" }, admin], ["POST", "/subteams", { name: "Another" }, admin], ["PUT", "/subteams/s2", { name: "Business" }, admin, "/subteams/:id"],

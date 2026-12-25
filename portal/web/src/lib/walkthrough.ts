@@ -287,6 +287,20 @@ const WORDS: Record<Stop["to"], (me: Me) => Words> = {
       "**Website updates** lists people who are new or changed something on their profile. **Download updates only** gives you just those. Put them on ewbcornell.org, then press **Mark all done**, or open one person and press **Mark as done**.",
       "**Download CSV** saves everything, including phone numbers and Cornell IDs. Keep that file private, and delete it when you're done.",
     ] }; },
+  "/lead/handover": (me) => { const { admin } = can(me); return {
+    why: "So the next person in a role doesn't start from nothing.",
+    steps: [
+      "Find your role and press **Write notes**. Cover what you do, what's unfinished, who to know and where things are.",
+      "Add to them during the semester, not only at the end. We remind you two weeks before it's over.",
+      "Say where a password is kept, but never write one here.",
+      "The notes belong to the role. Whoever has it next opens this page and finds them, along with how your subteam's last semester ended.",
+      admin && "The list at the top shows what's missing, such as a subteam with no lead or only one portal admin.",
+      admin && "Under **Every role**, press **Hand over**, choose the next person and tick anything else that goes with it. It happens at once, and they're told.",
+      admin && "To train someone first, keep the current person in the role too. Take it away later on **Roster**.",
+      admin && "Choosing leaders for next semester? Switch to that semester from your account, then do it here before you make it live.",
+      admin && "An E-Board position nobody has stays on the list as long as it has notes. If the position is gone for good, clear them.",
+      admin && "**Accounts to pass on** lists what has to change hands outside the portal.",
+    ] }; },
   /* ---------- Portal admins ---------- */
   "/admin/at-risk": () => ({
     why: "People at an absence limit, over one, or one absence away.",
@@ -298,6 +312,7 @@ const WORDS: Record<Stop["to"], (me: Me) => Words> = {
       "Press **Edit** beside someone to set their subteams, exec team, course and roles. Their walkthrough changes with their role.",
       "When someone leaves, untick **Active**. That signs them out right away and keeps their records.",
       "Use **Remove from roster** only for someone added by mistake.",
+      "To pass a role from one person to another, use **Handover** instead. It moves everything in one step.",
       "Keep two or three people under **Portal admins**, so one person leaving can't lock everyone out.",
     ] }),
   "/admin/semester": () => ({
