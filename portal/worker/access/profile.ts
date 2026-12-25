@@ -26,9 +26,9 @@ export async function setupOf(c: Ctx) {
 /* ---------- The website ---------- */
 
 interface Who { netid: string; name: string; isNew: boolean; title: string | null; subteam: string | null; posted?: SiteProfile | null }
-/** Looks people up on ewbcornell.org. Gives null for someone who isn't on it, and undefined when it can't be read. The people in demo mode are invented, so they get an invented profile. */
+/** Looks people up on ewbcornell.org. Gives null for someone who isn't on it, and undefined when it can't be read. The people in demo mode are invented, so they get an invented profile. About half have no photo, so the form's headshot prompt can be tried. */
 async function website(c: Ctx): Promise<(w: Who, teams: string[]) => SiteProfile | null | undefined> {
-  if (c.semester.isDemo) return (w) => w.posted ?? (w.isNew ? null : { subteam: w.subteam ?? "", role: w.title ?? "Member", major: "Civil Engineering", gradYear: "2028", hometown: "Ithaca, NY", involvements: "Concert Band", experience: "", interests: "Hiking and photography", linkedin: "", photo: "/favicon.png" });
+  if (c.semester.isDemo) return (w) => w.posted ?? (w.isNew ? null : { subteam: w.subteam ?? "", role: w.title ?? "Member", major: "Civil Engineering", gradYear: "2028", hometown: "Ithaca, NY", involvements: "Concert Band", experience: "", interests: "Hiking and photography", linkedin: "", photo: Number(w.netid.at(-1)) % 2 ? "/favicon.png" : "" });
   const cards = await websiteCards();
   return (w, teams) => {
     const card = cards && cardFor(cards, w);

@@ -255,16 +255,26 @@ const WORDS: Record<Stop["to"], (me: Me) => Words> = {
       "Change anything that's out of date, then press **Save changes**.",
       "Everything is needed except **Other contact info** and **Birthday**.",
       "Your name, NetID and email come from the roster. If one is wrong, tell a portal admin.",
-      "Only you, E-Board and portal admins can see this page's details.",
+      "Only you, E-Board and portal admins can see this page's details. The one exception is your birthday, which goes on the EWBirthday calendar for all members, without the year.",
     ] }),
   "/semester-form": () => ({
     why: "A short form about this semester: your enrollment, what goes on our website, and what you want from EWB.",
     steps: [
       "Fill in one part, then press **Next**. Each part saves as you go.",
       "If you're already on ewbcornell.org, the website part shows your profile as it is now. Confirm it's all up to date, or change what isn't. We only ask for what's missing.",
+      "No photo on the website yet? That part starts by asking for a headshot. Upload it to the folder, then tick the box.",
       "Need your headshot or a Canvas module first? Press **Finish later** and come back. Home reminds you until it's done.",
       "**Send form** is on the last part. After that, **Change my answers** lets you fix something.",
       "Next semester we fill in your hometown, experience and interests from this one, so you only check them.",
+    ] }),
+  "/calendar": () => ({
+    why: "Your EWB meetings, due dates and everyone's birthdays, in your own calendar app.",
+    steps: [
+      "On an iPhone or a Mac, press **Add to Apple Calendar**, then confirm.",
+      "For Google, press **Add to Google Calendar** on a computer, then confirm. It shows up on your phone after that.",
+      "Changes here reach your calendar by themselves, but not right away. Google can take up to a day.",
+      "Finished work comes off by itself.",
+      "Keep your link to yourself. If someone else gets it, press **Reset link** and add the new one.",
     ] }),
   "/lead/info": (me) => { const { admin } = can(me); return {
     why: "Everyone's contact details and beginning-of-semester form, in one place.",

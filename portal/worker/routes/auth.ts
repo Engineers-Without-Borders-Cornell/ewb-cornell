@@ -4,6 +4,7 @@ import { z } from "zod";
 import { FLAGS } from "../../shared/enums.ts";
 import { DAY } from "../../shared/time.ts";
 import { demoPeople, listSemesters, listTeams } from "../access/admin.ts";
+import { calendarFeed } from "../access/calendar.ts";
 import { claimScan } from "../access/attendance.ts";
 import { devPeople, endSession, rateLimit, setSessionView, startSession, verifyGoogle } from "../access/auth.ts";
 import { canOnboard, execAssign, isBoard, isLead, isStaff, oversees, readOf, runsOnboarding, seesAll } from "../access/context.ts";
@@ -32,6 +33,12 @@ export const publicRoutes = new Hono<App>()
     if (!devAllowed(c)) throw notFound("That page");
     const { personId } = await body(c, z.object({ personId: zId }));
     return finishLogin(c, await startSession(c.env, { personId }, Date.now()), "");
+  })
+  /** A calendar app fetches this by itself, so the signed address stands in for signing in. */
+  .get("/calendar/:file", async (c) => {
+    const ics = await calendarFeed(c.env, c.req.param("file"), new URL(c.req.url).origin.replace(/^http:(?!\/\/(localhost|127\.0\.0\.1)(:|$))/, "https:"), Date.now());
+    if (!ics) throw notFound("That calendar");
+    return c.body(ics, 200, { "content-type": "text/calendar; charset=utf-8", "content-disposition": 'inline; filename="ewb-cornell.ics"', "x-robots-tag": "noindex" });
   })
   .post("/checkin/claim", async (c) => {
     const { token } = await body(c, z.object({ token: z.string().max(200) }));

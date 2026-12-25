@@ -5,7 +5,7 @@ import type { Me } from "./types.ts";
  * A page added here needs its own entry in walkthrough.ts, or the types won't check.
  */
 export type Path =
-  | "/" | "/attendance" | "/work" | "/tasks" | "/issues" | "/canvas" | "/onboarding/team" | "/onboarding/subteam" | "/grades" | "/development" | "/account" | "/semester-form"
+  | "/" | "/attendance" | "/work" | "/tasks" | "/issues" | "/canvas" | "/onboarding/team" | "/onboarding/subteam" | "/grades" | "/development" | "/account" | "/semester-form" | "/calendar"
   | "/lead/progress" | "/lead/tasks" | "/lead/slides" | "/lead/gbody" | "/lead/present" | "/lead/attendance" | "/work?assign=1" | "/work/plan" | "/lead/review" | "/lead/members" | "/lead/scores" | "/lead/surveys" | "/lead/info"
   | "/admin/at-risk" | "/admin/roster" | "/admin/semester" | "/admin/operations" | "/admin/audit";
 type Item = readonly [to: Path, label: string, show: boolean];
@@ -24,7 +24,7 @@ export const places = (me: Me): { label: string; data?: string; tabs: Item[] }[]
 /** Under someone's own name, rather than in the menu. */
 export const yours = (me: Me): { label: string; data?: string; tabs: Item[] } => {
   const form = !!me.user.memberId && !me.user.isAdvisor && me.flags.semester_form;
-  return { label: "Your account", tabs: ([["/account", "Manage account", true], ["/semester-form", "Semester form", form]] as Item[]).filter((t) => t[2]) };
+  return { label: "Your account", tabs: ([["/account", "Manage account", true], ["/semester-form", "Semester form", form], ["/calendar", "Calendar", true]] as Item[]).filter((t) => t[2]) };
 };
 /** What leads, E-Board and admins run. Listed on one page so it never crowds the menu. */
 export const manage = (me: Me) => {

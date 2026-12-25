@@ -165,6 +165,15 @@ To change the database, edit `worker/db/schema.ts`, run `npm run db:generate`, r
 - What someone says about enrollment never changes the roster, because the roster decides how they're graded. Member info marks where the two differ, and an admin can update the roster from there.
 - Turn it all off with **First sign-in setup and beginning-of-semester form** in Semester settings. The questions and rules are in `shared/forms.ts`. Tests: `test/forms.test.ts` and `test/website.test.ts`.
 
+### Everyone's own calendar
+
+**Calendar**, beside Manage account, gives each person a private link with buttons for Apple Calendar and Google Calendar. It holds the meetings they're invited to, what they still have to hand in, and every active member's birthday without the year.
+
+- `worker/access/calendar.ts` decides what's on it, and `worker/lib/ics.ts` writes the file. Tests: `test/calendar.test.ts`. A new kind of due date needs a line in `eventsFor`.
+- Calendar apps can't sign in, so the signed link is the key. Never put grades, absences or excuses on it. **Reset link** replaces it. Someone taken off the roster gets an empty calendar.
+- The app decides how often to check. Google can take up to a day, and only adds a calendar from a link on a computer.
+- Links are signed with `SESSION_KEY`. Changing that key breaks everyone's link, so they'd have to add their calendar again.
+
 ### Project tracker and GBody slides
 
 Subteam leads fill in **Manage > Project tracker** each week, due Saturday at 11:59 PM New York time. A subteam's tracker is open to its own leads and the E-Board members on it. **Subteam Slide Generator for GBody** turns an entry into a PowerPoint slide. The slide is made in the browser, and a template someone chooses never leaves their computer.

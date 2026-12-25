@@ -57,6 +57,13 @@
       "when": 1798178638678,
       "tag": "0007_website_updates",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "6",
+      "when": 1798183521337,
+      "tag": "0008_calendar_links",
+      "breakpoints": true
     }
   ]
 }

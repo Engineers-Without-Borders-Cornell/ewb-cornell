@@ -16,7 +16,7 @@ beforeAll(async () => { await build(); await db.insert(t.meetings).values(Array.
 
 it("keeps the heaviest pages well under the free plan's query limit", async () => {
   const seen: Record<string, number> = {};
-  for (const who of ["root", "lead1"]) for (const p of ["/dashboard", "/me", "/grades", "/attendance/at-risk", "/deliverables", "/canvas", "/development/ann", "/grades/ann", "/exports/gradebook", "/roster", "/notifications", "/progress", "/progress/s1", "/tasks/team/subteam/s1", "/tasks", "/account"]) {
+  for (const who of ["root", "lead1"]) for (const p of ["/dashboard", "/me", "/grades", "/attendance/at-risk", "/deliverables", "/canvas", "/development/ann", "/grades/ann", "/exports/gradebook", "/roster", "/notifications", "/progress", "/progress/s1", "/tasks/team/subteam/s1", "/tasks", "/account", "/account/calendar"]) {
     if (who === "lead1" && ["/exports/gradebook", "/roster"].includes(p)) continue;
     n = 0; const r = await worker.fetch(new Request(`${ORIGIN}/api${p}`, { headers: { cookie: await login(who) } }) as never, { ...env, DB: counted }); expect(r.status, p).toBe(200); seen[`${who} ${p}`] = n;
   }

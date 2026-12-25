@@ -31,6 +31,11 @@ export const profiles = sqliteTable("profiles", {
   major: text().notNull(), gradYear: text().notNull(), birthday: text().notNull().default(""), updatedAt: at().notNull(),
 });
 
+/** The random half of someone's private calendar link. The other half is our signature, so this alone opens nothing. */
+export const calendarLinks = sqliteTable("calendar_links", {
+  personId: text().primaryKey().references(() => people.id), key: text().notNull(), createdAt: at().notNull(),
+}, (t) => [uniqueIndex("calendar_links_key").on(t.key)]);
+
 export const adminGrants = sqliteTable("admin_grants", {
   personId: text().primaryKey().references(() => people.id), grantedBy: text(), at: at().notNull(),
 });

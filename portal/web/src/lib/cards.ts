@@ -65,6 +65,7 @@ const CARDS: Record<Stop["to"], (me: Me) => (Bit | false)[]> = {
   ] : [{ text: "When your subteams meet. **Attendance grid** shows who has been coming." }]; },
   "/work?assign=1": () => [{ text: "Press **Assign work** to give out work to your subteam or exec team. It can go to everyone, a group or one person." }],
   "/account": () => [{ text: "Your phone number, major and other details. They carry over each semester, so change them here only when something changes.", find: "Manage account" }],
+  "/calendar": () => [{ text: "Put your meetings, due dates and birthdays in Apple or Google Calendar. You add it once, and it updates itself.", find: "Calendar" }],
   "/semester-form": () => [{ text: "Everyone fills this in once a semester. It saves as you go, so you can stop and come back.", find: "Semester form" }],
   "/lead/info": () => [{ text: "See who still has to fill in their details or form, and **Remind** them. Website changes are flagged at the top.", find: "Form links" }],
   "/work/plan": (me) => [{ text: `Last week, this week and next, side by side.${who(me).runs ? " **Carry over** gives unfinished work another week." : ""}`, find: "Carry over|This week" }],
