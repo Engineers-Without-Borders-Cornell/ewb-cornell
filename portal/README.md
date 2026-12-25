@@ -255,7 +255,9 @@ Importing never removes anyone. When someone leaves, open them on the roster and
 
 ### Set it up
 
-1. Install [age](https://github.com/FiloSottile/age) and run `age-keygen -o ewb-backup-key.txt`. **Put that whole file in the E-Board's password manager, then delete it from your computer.** Without it, no backup can be opened.
+Run `node scripts/backup-setup.ts <link to the shared drive>` and it does steps 1 to 3 for you, then starts a backup. By hand:
+
+1. Install [age](https://github.com/FiloSottile/age) 1.3 or newer (older ones can't open these backups) and run `age-keygen -o ewb-backup-key.txt`. **Put that whole file in the E-Board's password manager, then delete it from your computer.** Without it, no backup can be opened.
 2. In Cloudflare, create an API token with one permission, **Account → D1 → Edit**.
 3. In the GitHub repository, open **Settings → Secrets and variables → Actions** and add:
 

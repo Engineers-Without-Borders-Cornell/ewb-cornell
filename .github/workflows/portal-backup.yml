@@ -30,7 +30,11 @@ jobs:
       - if: steps.due.outputs.go
         run: |
           npm ci
-          sudo apt-get update -q && sudo apt-get install -yq age rclone
+          sudo apt-get update -q && sudo apt-get install -yq rclone
+          # Ubuntu's own age is too old for the keys that age-keygen makes now (age1pq1...).
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/age.tar.gz" https://github.com/FiloSottile/age/releases/download/v1.4.0/age-v1.4.0-linux-amd64.tar.gz
+          echo "63d2f666efd5456eff86c956449ecb322f2b6eb6c5a5af4714ebb318650867cd  $RUNNER_TEMP/age.tar.gz" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/age.tar.gz" -C "$RUNNER_TEMP" && sudo install "$RUNNER_TEMP/age/age" /usr/local/bin/age
       - name: Export, encrypt and copy to Drive
         id: backup
         if: steps.due.outputs.go
@@ -50,7 +54,12 @@ jobs:
           export RCLONE_CONFIG_CLUB_TOKEN
           out="$RUNNER_TEMP/out"; mkdir -p "$out"
           file="ewb-portal-$(TZ=America/New_York date +%Y-%m-%d).sql.age"
-          npx wrangler d1 export ewb-portal --env production --remote --output "$RUNNER_TEMP/dump.sql"
+          # Wrangler prints a link that opens the whole unencrypted database for an hour, and anyone can read this repository's logs. Never let its output reach them.
+          if ! npx wrangler d1 export ewb-portal --env production --remote --output "$RUNNER_TEMP/dump.sql" > "$RUNNER_TEMP/export.log" 2>&1; then
+            echo "The export failed. What Wrangler said, without any links:" >&2
+            grep -viE 'https?:|x-amz|cloudflarestorage' "$RUNNER_TEMP/export.log" >&2 || true
+            exit 1
+          fi
           node scripts/order-dump.ts "$RUNNER_TEMP/dump.sql" # otherwise the file can't be restored
           age -r "$BACKUP_PUBLIC_KEY" -o "$out/$file" "$RUNNER_TEMP/dump.sql"
           rm "$RUNNER_TEMP/dump.sql"
