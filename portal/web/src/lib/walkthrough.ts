@@ -272,6 +272,7 @@ const WORDS: Record<Stop["to"], (me: Me) => Words> = {
     steps: [
       "On an iPhone or a Mac, press **Add to Apple Calendar**, then confirm.",
       "For Google, press **Add to Google Calendar** on a computer, then confirm. It shows up on your phone after that.",
+      "For any other app, press **Copy link** and paste it where the app asks for a calendar URL.",
       "Changes here reach your calendar by themselves, but not right away. Google can take up to a day.",
       "Finished work comes off by itself.",
       "Keep your link to yourself. If someone else gets it, press **Reset link** and add the new one.",
