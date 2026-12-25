@@ -13,6 +13,9 @@ import { allGrades } from "./grades.ts";
 /** Some actions reach beyond one semester, so demo mode can look but not touch. */
 function notInDemo(c: Ctx) { if (c.user.demo) throw forbidden("That would change the real portal. Leave demo mode first."); }
 
+/** The invented people in the demo. Demo mode only ever looks these up, never real ones. */
+const DEMO_EMAIL = sql`${t.people.loginEmail} like '%@demo.invalid'`;
+
 /* ---------- Semesters ---------- */
 
 export async function listSemesters(c: Ctx) {
@@ -118,7 +121,7 @@ type Planned = { netid: string; name: string; change: "add" | "update" | "same";
 /** Preview and import share this, so what you approve is what happens. Nobody is ever removed by an import. */
 export async function importRoster(c: Ctx, rows: RosterRow[], apply: boolean) {
   requireStaff(c);
-  const [{ subteams, execTeams }, current, people] = await Promise.all([listTeams(c), roster(c), c.db.select().from(t.people)]);
+  const [{ subteams, execTeams }, current, people] = await Promise.all([listTeams(c), roster(c), c.db.select().from(t.people).where(c.user.demo ? DEMO_EMAIL : undefined)]);
   const find = <T extends { name: string; slug: string }>(list: T[], name: string) => list.find((x) => x.slug === slugify(name) || x.slug.startsWith(`${slugify(name)}-`));
   const seen = new Set<string>(), plan: Planned[] = [];
   const out: { id: string; personId: string; netid: string; name: string; email: string; sub: string | null; also: string[]; exec: string | null; course: string; credits: number | null; isNew: number; joined: string; title: string | null; roles: { role: Role; scopeId: string }[] }[] = [];
@@ -183,6 +186,8 @@ export async function importRoster(c: Ctx, rows: RosterRow[], apply: boolean) {
     if (errors) throw bad(`Fix ${errors} row${errors === 1 ? "" : "s"} with errors first.`);
     const j = JSON.stringify(out), g = (k: string) => sql.raw(`json_extract(value,'$.${k}')`);
     await runAll(c.db, [
+      // Before the new emails go in: whoever signed in with an old one is signed out. Never the person importing.
+      rawStmt(c.db, sql`update sessions set revoked_at = ${c.now} where revoked_at is null and person_id <> ${c.user.realPersonId} and person_id in (select p.id from people p join json_each(${j}) e on p.netid = json_extract(e.value,'$.netid') where p.login_email <> json_extract(e.value,'$.email'))`),
       c.db.insert(t.people).select(sql`select ${g("personId")}, ${g("netid")}, ${g("email")}, ${g("name")} from json_each(${j}) where true`)
         .onConflictDoUpdate({ target: t.people.netid, set: { name: sql`excluded.name`, loginEmail: sql`excluded.login_email` } }),
       rawStmt(c.db, sql`insert into members (id, semester_id, person_id, subteam_id, exec_team_id, course, credits, title, is_new, joined_on, active)
@@ -225,6 +230,8 @@ export async function updateMember(c: Ctx, id: string, v: { subteamId?: string |
     c.db.delete(t.memberSubteams).where(eq(t.memberSubteams.memberId, id)),
     ...extra.map((subteamId) => c.db.insert(t.memberSubteams).values({ memberId: id, subteamId })),
     !!loginEmail && c.db.update(t.people).set({ loginEmail }).where(eq(t.people.netid, was.netid)),
+    // A new sign-in email signs out whoever used the old one, except yourself.
+    !!loginEmail && loginEmail !== was.loginEmail && rawStmt(c.db, sql`update sessions set revoked_at = ${c.now} where revoked_at is null and person_id <> ${c.user.realPersonId} and person_id = (select person_id from members where id = ${id})`),
     // Signing out happens at once: the next request finds no active membership and no live session.
     fields.active === false && rawStmt(c.db, sql`update sessions set revoked_at = ${c.now} where revoked_at is null and person_id = (select person_id from members where id = ${id})`),
     roles && c.db.delete(t.memberRoles).where(eq(t.memberRoles.memberId, id)),
@@ -268,7 +275,7 @@ export async function setFlag(c: Ctx, key: Flag, enabled: boolean) {
     audit(c, { action: "flag.set", entityType: "flag", entityId: key, before: { enabled: c.flags[key] }, after: { enabled } }),
   ]);
 }
-export const listAdmins = async (c: Ctx) => { requireStaff(c); return c.db.select({ personId: t.people.id, name: t.people.name, netid: t.people.netid }).from(t.adminGrants).innerJoin(t.people, eq(t.people.id, t.adminGrants.personId)).where(sql`${t.people.loginEmail} not like '%@demo.invalid'`); };
+export const listAdmins = async (c: Ctx) => { requireStaff(c); return c.db.select({ personId: t.people.id, name: t.people.name, netid: t.people.netid }).from(t.adminGrants).innerJoin(t.people, eq(t.people.id, t.adminGrants.personId)).where(c.user.demo ? DEMO_EMAIL : sql`not (${DEMO_EMAIL})`); };
 export async function setAdmin(c: Ctx, netid: string, grant: boolean) {
   requireAdmin(c);
   const [p] = await c.db.select().from(t.people).where(eq(t.people.netid, netid));

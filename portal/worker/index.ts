@@ -1,7 +1,9 @@
 import { Hono } from "hono";
+import { bodyLimit } from "hono/body-limit";
 import { getCookie, setCookie } from "hono/cookie";
 import { HTTPException } from "hono/http-exception";
 import { z } from "zod";
+import { PART_SIZE } from "../shared/files.ts";
 import { DAY } from "../shared/time.ts";
 import type { Flag } from "../shared/enums.ts";
 import { readSession } from "./access/auth.ts";
@@ -9,10 +11,10 @@ import { requireFlag, requireOnboarding } from "./access/context.ts";
 import { recordBackup, tick } from "./access/jobs.ts";
 import type { Env } from "./env.ts";
 import { hmac } from "./lib/crypto.ts";
-import { type App, conflict, forbidden, unauthorized } from "./lib/http.ts";
+import { type App, conflict, forbidden, tooBig, unauthorized } from "./lib/http.ts";
 import { adminRoutes } from "./routes/admin.ts";
 import { attendanceRoutes } from "./routes/attendance.ts";
-import { cookieOpts, publicRoutes, SESSION, sessionRoutes } from "./routes/auth.ts";
+import { cookieOpts, isLocal, publicRoutes, SESSION, sessionRoutes } from "./routes/auth.ts";
 import { developmentRoutes, onboardingRoutes } from "./routes/development.ts";
 import { canvasRoutes, gradeRoutes } from "./routes/grades.ts";
 import { profileRoutes } from "./routes/profile.ts";
@@ -32,8 +34,26 @@ app.notFound((c) => c.json({ error: "There's nothing at that address." }, 404));
 
 app.use(async (c, next) => {
   await next();
-  if (!c.res.headers.has("cache-control")) c.res.headers.set("cache-control", "no-store");
+  const h = c.res.headers;
+  if (!h.has("cache-control")) h.set("cache-control", "no-store");
+  h.set("x-content-type-options", "nosniff"); h.set("x-frame-options", "DENY"); h.set("referrer-policy", "same-origin"); h.set("strict-transport-security", "max-age=31536000");
 });
+
+/** The live site only speaks https, so a session can't be read off a shared network. */
+app.use(async (c, next) => {
+  const url = new URL(c.req.url);
+  if (url.protocol === "http:" && !isLocal(c) && c.env.DEV_LOGIN !== "1") {
+    if (!["GET", "HEAD"].includes(c.req.method)) throw forbidden("Use the https address.");
+    url.protocol = "https:";
+    return c.redirect(url.toString(), 308);
+  }
+  await next();
+});
+
+/** Stops oversized requests before they're read into memory. Only file parts may be big. */
+const TOO_BIG = { onError: () => { throw tooBig("That's too much to send at once."); } };
+const limitPart = bodyLimit({ maxSize: PART_SIZE, ...TOO_BIG }), limitBody = bodyLimit({ maxSize: 2 * 1024 * 1024, ...TOO_BIG });
+app.use((c, next) => (/^\/api\/uploads\/[^/]+\/parts\/\d+$/.test(new URL(c.req.url).pathname) ? limitPart : limitBody)(c, next));
 
 /** Signed by the backup workflow, not by a person, so it sits outside the session and CSRF checks. */
 app.post("/ops/backup-report", async (c) => {

@@ -6,7 +6,7 @@ import * as t from "../db/schema.ts";
 import { newId } from "../lib/crypto.ts";
 import { bad, forbidden, notFound } from "../lib/http.ts";
 import { countsFor, emptyKinds } from "./attendance.ts";
-import { audit, canManageMember, type Ctx, getMember, oversees, requireFlag, requireMember, requireStaff } from "./context.ts";
+import { audit, canManageMember, type Ctx, getMember, oversees, requireFlag, requireMember, requireStaff, seesAll } from "./context.ts";
 import { managedBy, notAdvisor } from "./scope.ts";
 
 export interface GradeRow { member: { id: string; name: string; netid: string; subteam: string | null; subteamId: string | null; course: "3400" | "1400" | "none"; isLead: boolean; execTeamId: string | null }; grade: GradeResult; weekly: { weekOf: string; score: number }[]; evaluation: number | null }
@@ -56,7 +56,9 @@ export async function gradebook(c: Ctx) {
   requireFlag(c, "gradebook");
   if (!oversees(c.user)) throw forbidden("Only leads and E-Board can open the gradebook.");
   const rows = await compute(c, managedBy(c));
-  return { rows: rows.map((r) => ({ ...r, canScore: canManageMember(c.user, r.member) })), settings: c.semester.settings.grading };
+  // Your own row follows the same switch as everyone's Standing page.
+  const shown = rows.filter((r) => r.member.id !== c.user.memberId || c.flags.member_grades || seesAll(c.user));
+  return { rows: shown.map((r) => ({ ...r, canScore: canManageMember(c.user, r.member) })), settings: c.semester.settings.grading };
 }
 /** E-Board chooses whether members see their computed standing. Attendance and checklists always show. */
 export async function myGrade(c: Ctx) {

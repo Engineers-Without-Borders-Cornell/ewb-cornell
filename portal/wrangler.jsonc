@@ -23,6 +23,8 @@
   "env": {
     "production": {
       "name": "ewb-portal",
+      // Old versions of the portal must not stay reachable at their own addresses with live data.
+      "preview_urls": false,
       "observability": { "enabled": true },
       // The database is on the US East Coast. Running next to it keeps each page to one long trip, wherever the person is.
       "placement": { "region": "aws:us-east-1" },

@@ -23,9 +23,11 @@ jobs:
           day=$((10#$(TZ=America/New_York date +%d)))
           if [ "$GITHUB_EVENT_NAME" = schedule ] && [ "$EVERY" = monthly ] && [ "$day" -gt 7 ]; then echo "Not the first Sunday, so skipping."; else echo "go=1" >> "$GITHUB_OUTPUT"; fi
       - if: steps.due.outputs.go
-        uses: actions/checkout@v4
+        # Pinned to exact versions: this job holds the keys to the database and Drive, and a tag can be moved.
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with: { persist-credentials: false }
       - if: steps.due.outputs.go
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with: { node-version: 24, cache: npm, cache-dependency-path: portal/package-lock.json }
       - if: steps.due.outputs.go
         run: |

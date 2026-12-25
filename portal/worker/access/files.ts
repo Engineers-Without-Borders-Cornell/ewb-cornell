@@ -7,7 +7,7 @@ import * as t from "../db/schema.ts";
 import type { AttachTo } from "../db/schema.ts";
 import type { Env } from "../env.ts";
 import { newId } from "../lib/crypto.ts";
-import { bad, conflict, forbidden, notFound, tooBig } from "../lib/http.ts";
+import { bad, conflict, forbidden, notFound, tooBig, tooMany } from "../lib/http.ts";
 import { storage } from "../lib/storage.ts";
 import { canReadDeck } from "./deck.ts";
 import { canReadTicket } from "./tickets.ts";
@@ -16,6 +16,8 @@ import { canOnboard, canReadMember, type Ctx, readOf, requireSeesAll, runsOnboar
 
 const F = t.files, A = t.attachments;
 const GB = 1024 ** 3;
+/** What one person can upload in a day, so nobody can fill the club's storage alone. */
+const DAILY = { bytes: GB, files: 200 };
 
 export async function storageUse(c: Ctx) {
   requireSeesAll(c);
@@ -32,6 +34,8 @@ export async function beginUpload(c: Ctx, v: { filename: string; size: number })
   const type = TYPES[ext(v.filename)];
   if (!type) throw bad("That file type isn't allowed. Use PDF, images, video, Office files, DWG, DXF or ZIP.");
   if (v.size > MAX_FILE) throw tooBig("Files can be up to 100 MB. Share a Google Drive link for anything bigger.");
+  const [today] = await c.db.select({ bytes: sql<number>`coalesce(sum(case when ${F.status} = 'deleted' then 0 else ${F.size} end),0)`, files: sql<number>`count(*)` }).from(F).where(and(eq(F.ownerPersonId, c.user.personId), sql`${F.createdAt} > ${c.now - DAY}`));
+  if (today!.bytes + v.size > DAILY.bytes || today!.files >= DAILY.files) throw tooMany("You've uploaded as much as one person can in a day. Share a Google Drive link, or try again tomorrow.");
   const use = await usage(c.db, c.env);
   if (use.bytes + v.size > use.capBytes) throw conflict("The portal's storage is full. Tell an admin, and share a Google Drive link for now.");
   const { key, state } = await store.begin(v.filename, type.mime, v.size), id = newId(c.now);
@@ -116,12 +120,12 @@ export async function attachmentsOf(db: Db, type: AttachTo, ids: string[]): Prom
   for (const r of rows) out.set(r.entityId, [...(out.get(r.entityId) ?? []), r]);
   return out;
 }
-/** Checks that each file is yours (or already attached here) and returns statements that replace the list. */
-export async function replaceAttachments(c: Ctx, type: AttachTo, entityId: string, list: AttachInput[]): Promise<Stmt[]> {
+/** Checks that each file is yours, already attached here, or in `allowed` (files the caller has already checked), and returns statements that replace the list. */
+export async function replaceAttachments(c: Ctx, type: AttachTo, entityId: string, list: AttachInput[], allowed: string[] = []): Promise<Stmt[]> {
   const ids = list.flatMap((a) => (a.fileId ? [a.fileId] : []));
   const existing = (await attachmentsOf(c.db, type, [entityId])).get(entityId) ?? [];
   const own = ids.length ? await c.db.select({ id: F.id }).from(F).where(and(inArray(F.id, ids), eq(F.status, "ready"), eq(F.semesterId, c.semester.id), eq(F.ownerPersonId, c.user.personId))) : [];
-  for (const id of ids) if (!own.some((o) => o.id === id) && !existing.some((e) => e.fileId === id)) throw forbidden("You can only attach files you uploaded.");
+  for (const id of ids) if (!own.some((o) => o.id === id) && !existing.some((e) => e.fileId === id) && !allowed.includes(id)) throw forbidden("You can only attach files you uploaded.");
   const rows = list.map((a, sort) => {
     if (a.fileId) return { kind: "file" as const, fileId: a.fileId, url: null, driveFileId: null, label: a.label ?? null, sort };
     const link = a.url ? classifyLink(a.url) : null;

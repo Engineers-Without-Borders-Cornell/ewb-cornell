@@ -147,6 +147,8 @@ export async function saveLabel(c: Ctx, subteamId: string, id: string | null, v:
 }
 export async function deleteLabel(c: Ctx, subteamId: string, id: string) {
   await team(c, subteamId, "run");
+  const [was] = await c.db.select({ id: L.id }).from(L).where(and(eq(L.id, id), eq(L.subteamId, subteamId)));
+  if (!was) throw notFound("That label");
   await runAll(c.db, [c.db.delete(LL).where(eq(LL.labelId, id)), c.db.delete(L).where(and(eq(L.id, id), eq(L.subteamId, subteamId)))]);
 }
 
@@ -229,7 +231,7 @@ export async function createIssue(c: Ctx, subteamId: string, v: IssueInput) {
   await runAll(c.db, [
     c.db.insert(T).values({ id, subteamId, number, title: v.title, description: v.description, stateId: state.id, priority: v.priority, assigneeMemberId: v.assigneeMemberId, estimate: v.estimate, dueDate: v.dueDate, parentId: v.parentId,
       projectId: v.projectId, milestoneId: v.milestoneId, cycleId: v.cycleId, sortOrder: -c.now / 1000, creatorPersonId: c.user.personId, creatorName: c.user.name, createdAt: c.now, updatedAt: c.now, ...stamps(state.type, null, c.now) }),
-    ...v.labelIds.map((labelId) => c.db.insert(LL).values({ ticketId: id, labelId })),
+    ...[...new Set(v.labelIds)].map((labelId) => c.db.insert(LL).values({ ticketId: id, labelId })),
     act(c, id, "created", null, state.name), tellAssignee(c, v.assigneeMemberId, ident, v.title),
   ]);
   return { id, identifier: ident };
@@ -289,8 +291,8 @@ async function patchStatements(c: Ctx, i: typeof T.$inferSelect, was: typeof ST.
   if (v.sortOrder !== undefined) set.sortOrder = v.sortOrder;
   if (v.labelIds) {
     const now = await c.db.select({ id: LL.labelId }).from(LL).where(eq(LL.ticketId, i.id)), had = new Set(now.map((x) => x.id)), want = new Set(v.labelIds);
-    const add = v.labelIds.filter((x) => !had.has(x)), drop = [...had].filter((x) => !want.has(x));
-    if (add.length || drop.length) out.push(c.db.delete(LL).where(eq(LL.ticketId, i.id)), ...v.labelIds.map((labelId) => c.db.insert(LL).values({ ticketId: i.id, labelId })), act(c, i.id, "labels", drop.length ? `-${drop.length}` : null, r.labels.filter((l) => add.includes(l.id)).map((l) => l.name).join(", ") || null));
+    const add = [...want].filter((x) => !had.has(x)), drop = [...had].filter((x) => !want.has(x));
+    if (add.length || drop.length) out.push(c.db.delete(LL).where(eq(LL.ticketId, i.id)), ...[...want].map((labelId) => c.db.insert(LL).values({ ticketId: i.id, labelId })), act(c, i.id, "labels", drop.length ? `-${drop.length}` : null, r.labels.filter((l) => add.includes(l.id)).map((l) => l.name).join(", ") || null));
   }
   return [c.db.update(T).set(set).where(eq(T.id, i.id)), ...out];
 }
@@ -299,7 +301,7 @@ async function patchStatements(c: Ctx, i: typeof T.$inferSelect, was: typeof ST.
 export async function bulkUpdate(c: Ctx, ids: string[], v: IssuePatch & { archived?: boolean }) {
   const all: (Stmt | false)[] = [];
   for (const id of ids) {
-    const { i, state, ident } = await getIssue(c, id, "work");
+    const { i, state, ident } = await getIssue(c, id, v.archived === undefined ? "work" : "run");
     if (v.archived !== undefined) all.push(c.db.update(T).set({ archivedAt: v.archived ? c.now : null, updatedAt: c.now }).where(eq(T.id, i.id)), act(c, i.id, v.archived ? "archived" : "restored", null, null));
     else all.push(...(await patchStatements(c, i, state, ident, v)));
   }
@@ -397,6 +399,8 @@ export async function saveProject(c: Ctx, subteamId: string, id: string | null, 
 }
 export async function deleteProject(c: Ctx, subteamId: string, id: string) {
   await team(c, subteamId, "run");
+  const [was] = await c.db.select({ id: P.id }).from(P).where(and(eq(P.id, id), eq(P.subteamId, subteamId)));
+  if (!was) throw notFound("That project");
   const ms = await c.db.select({ id: MS.id }).from(MS).where(eq(MS.projectId, id));
   await runAll(c.db, [c.db.update(T).set({ projectId: null, milestoneId: null }).where(eq(T.projectId, id)), ms.length > 0 && c.db.delete(MS).where(eq(MS.projectId, id)), c.db.delete(P).where(and(eq(P.id, id), eq(P.subteamId, subteamId)))]);
 }
@@ -434,6 +438,9 @@ export async function planTeamCycles(c: Ctx, subteamId: string) {
 }
 export async function saveCycle(c: Ctx, subteamId: string, id: string | null, v: { name: string | null; startWeek: string; weeks: number }) {
   await team(c, subteamId, "run");
+  // Checked before anything changes: a cycle can carry a graded deadline.
+  const [y] = id ? await c.db.select().from(CY).where(and(eq(CY.id, id), eq(CY.subteamId, subteamId))) : [];
+  if (id && !y) throw notFound("That cycle");
   const r = cycleRange(v.startWeek, v.weeks);
   const clash = await c.db.select({ id: CY.id }).from(CY).where(and(eq(CY.subteamId, subteamId), sql`${CY.startsAt} <= ${r.endsAt} and ${CY.endsAt} >= ${r.startsAt}`, id ? ne(CY.id, id) : undefined));
   if (clash.length) throw conflict("That overlaps another cycle.");
@@ -442,8 +449,7 @@ export async function saveCycle(c: Ctx, subteamId: string, id: string | null, v:
     const [last] = await c.db.select({ n: sql<number>`coalesce(max(${CY.number}), 0)` }).from(CY).where(eq(CY.subteamId, subteamId));
     await c.db.insert(CY).values({ id: newId(c.now), subteamId, number: last!.n + 1, name: v.name, startsAt: r.startsAt, endsAt: r.endsAt });
   }
-  const [y] = id ? await c.db.select().from(CY).where(eq(CY.id, id)) : [];
-  if (y?.deliverableId) await c.db.update(t.deliverables).set({ dueAt: r.endsAt, weekOf: r.weekOf, title: `${cycleLabel(y)} (issues)` }).where(eq(t.deliverables.id, y.deliverableId));
+  if (y?.deliverableId) await c.db.update(t.deliverables).set({ dueAt: r.endsAt, weekOf: r.weekOf, title: `${cycleLabel({ ...y, name: v.name })} (issues)` }).where(eq(t.deliverables.id, y.deliverableId));
   await syncDeliverables(c, subteamId);
 }
 

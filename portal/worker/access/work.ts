@@ -6,7 +6,7 @@ import * as t from "../db/schema.ts";
 import { newId } from "../lib/crypto.ts";
 import { bad, conflict, forbidden, notFound } from "../lib/http.ts";
 import { notify, notifyFrom } from "../lib/notify.ts";
-import { audit, canManageMember, canReadMember, canRunSubteam, type Ctx, isLead, oversees, readOf, requireMember, requireStaff, seesAll } from "./context.ts";
+import { audit, canManageMember, canReadMember, canRunSubteam, type Ctx, oversees, readOf, requireMember, requireStaff, seesAll } from "./context.ts";
 import { type AttachInput, attachmentsOf, replaceAttachments } from "./files.ts";
 import { notAdvisor, onSubteams, scopeForUser } from "./scope.ts";
 
@@ -16,12 +16,12 @@ export interface DeliverableInput { subteamId: string | null; title: string; des
   assignees?: string[] | null; checklist?: string[]; allowDone?: boolean; groupWork?: boolean; resources?: AttachInput[]; carriedFrom?: string | null }
 
 const assigned = (memberId: string) => sql`exists (select 1 from deliverable_assignees a where a.deliverable_id = deliverables.id and a.member_id = ${memberId})`;
-/** Whole-subteam work is visible to the subteam. Work for named people is visible to them, and to whoever runs or reads that subteam. */
+/** Whole-subteam work is visible to the subteam. Work for named people, and work that's still hidden, is visible to whoever runs or reads that subteam. */
 const visible = (c: Ctx) => {
   const u = c.user, subs = [...new Set([...u.subteamIds, ...u.leadOf])], reads = [...new Set([...readOf(u), ...u.leadOf])];
   return and(eq(D.semesterId, c.semester.id), seesAll(u) ? undefined : or(isNull(D.subteamId), subs.length ? inArray(D.subteamId, subs) : undefined),
     seesAll(u) ? undefined : or(eq(D.audience, "subteam"), assigned(u.memberId ?? ""), reads.length ? inArray(D.subteamId, reads) : undefined),
-    seesAll(u) || isLead(u) ? undefined : eq(D.published, true))!;
+    seesAll(u) ? undefined : or(eq(D.published, true), reads.length ? inArray(D.subteamId, reads) : undefined))!;
 };
 /** For file permissions: a lead's file on a task is readable by whoever can see the task. */
 export async function canReadDeliverable(c: Ctx, id: string) { try { await getDeliverable(c, id); return true; } catch { return false; } }
@@ -58,7 +58,7 @@ async function checkAssignees(c: Ctx, subteamId: string | null, ids: string[]) {
   const ok = await c.db.select({ id: t.members.id }).from(t.members).where(and(eq(t.members.semesterId, c.semester.id), eq(t.members.active, true), onSubteams([subteamId]), inArray(t.members.id, ids)));
   if (ok.length !== new Set(ids).size) throw bad("Everyone you assign has to be on that subteam.");
 }
-async function deliverableStmts(c: Ctx, id: string | null, v: DeliverableInput): Promise<{ id: string; stmts: (Stmt | false | null | undefined)[] }> {
+async function deliverableStmts(c: Ctx, id: string | null, v: DeliverableInput, carried: string[] = []): Promise<{ id: string; stmts: (Stmt | false | null | undefined)[] }> {
   if (!canRunSubteam(c.user, v.subteamId)) throw forbidden(v.subteamId ? "You can only assign work to your own subteam." : "Only an admin can assign work to everyone.");
   if (v.subteamId) {
     const [s] = await c.db.select().from(t.subteams).where(and(eq(t.subteams.id, v.subteamId), eq(t.subteams.semesterId, c.semester.id)));
@@ -74,15 +74,16 @@ async function deliverableStmts(c: Ctx, id: string | null, v: DeliverableInput):
   return { id: did, stmts: [
     id ? c.db.update(D).set(set).where(eq(D.id, id)) : c.db.insert(D).values({ id: did, semesterId: c.semester.id, ...set, createdBy: c.user.name }),
     c.db.delete(A).where(eq(A.deliverableId, did)), ...people.map((memberId) => c.db.insert(A).values({ deliverableId: did, memberId })),
-    ...(resources ? await replaceAttachments(c, "deliverable", did, resources) : []),
+    ...(resources ? await replaceAttachments(c, "deliverable", did, resources, carried) : []),
     // A moved deadline re-measures lateness for work already handed in.
     was && was.dueAt !== v.dueAt && c.db.update(S).set({ daysLate: sql`case when ${S.submittedAt} <= ${v.dueAt} then 0 else cast((${S.submittedAt} - ${v.dueAt} + 86399999) / 86400000 as integer) end` }).where(and(eq(S.deliverableId, did), sql`${S.submittedAt} is not null`)),
     v.published && !was?.published && notifyFrom(c.db, c.now, sql`select ${t.members.id}, 'deliverable', ${`New: ${v.title}`}, ${`/work/${did}`}, ${`deliverable:${did}`} from ${t.members} where ${and(eq(t.members.semesterId, c.semester.id), eq(t.members.active, true), notAdvisor, who)}`),
     audit(c, { action: "deliverable.save", entityType: "deliverable", entityId: did, before: was, after: { ...set, assignees: people } }),
   ] };
 }
-export async function saveDeliverable(c: Ctx, id: string | null, v: DeliverableInput) {
-  const r = await deliverableStmts(c, id, v);
+/** `carried` are files already on the task this one continues, which a co-lead may have uploaded. Never taken from the request. */
+export async function saveDeliverable(c: Ctx, id: string | null, v: DeliverableInput, carried: string[] = []) {
+  const r = await deliverableStmts(c, id, v, carried);
   await runAll(c.db, r.stmts);
   return { id: r.id };
 }
@@ -141,6 +142,8 @@ export async function saveSubmission(c: Ctx, deliverableId: string, v: { notes: 
   const rows = await c.db.select().from(S).where(and(eq(S.deliverableId, d.id), inArray(S.memberId, team)));
   const was = rows.find((r) => r.memberId === memberId);
   if (was?.status === "reviewed") throw conflict("This has been reviewed. Ask your lead to reopen it.");
+  // Only handing in again changes handed-in work, so it always gets a new time stamp and the same checks.
+  if (!v.submit && was?.status === "submitted") throw conflict("This is already handed in. Hand it in again to change it.");
   if (v.submit) {
     const fids = v.attachments.flatMap((a) => (a.fileId ? [a.fileId] : []));
     const files = fids.length ? await c.db.select({ filename: t.files.filename }).from(t.files).where(inArray(t.files.id, fids)) : [];
@@ -159,7 +162,7 @@ export async function saveSubmission(c: Ctx, deliverableId: string, v: { notes: 
     if (!v.submit && m !== memberId && r && r.status !== "draft") continue;
     const id = r?.id ?? newId(c.now);
     if (m === memberId) myId = id;
-    const set = { notes: v.notes, checked, submittedBy: by, ...(v.submit ? { status: "submitted" as const, submittedAt: c.now, daysLate: late } : r?.status === "submitted" ? {} : { status: "draft" as const }) };
+    const set = { notes: v.notes, checked, submittedBy: by, ...(v.submit ? { status: "submitted" as const, submittedAt: c.now, daysLate: late } : { status: "draft" as const }) };
     stmts.push(c.db.insert(S).values({ id, deliverableId: d.id, memberId: m, ...set }).onConflictDoUpdate({ target: [S.deliverableId, S.memberId], set }), ...(await replaceAttachments(c, "submission", id, v.attachments)));
   }
   await runAll(c.db, stmts);
@@ -192,13 +195,14 @@ export async function weekPlan(c: Ctx, subteamId: string, week: string) {
 export async function carryOver(c: Ctx, id: string, v: { weekOf: string; dueAt: number; memberIds?: string[] }) {
   const d = await getDeliverable(c, id);
   if (!canRunSubteam(c.user, d.subteamId)) throw forbidden("Only this subteam's leads can move its work.");
-  const forWho = d.audience === "people" ? (await c.db.select({ m: A.memberId }).from(A).where(eq(A.deliverableId, id))).map((x) => x.m) : (await assignable(c, d.subteamId!)).map((m) => m.id);
+  if (!d.subteamId) throw bad("Work for the whole club can't be carried over. Assign it again instead.");
+  const forWho = d.audience === "people" ? (await c.db.select({ m: A.memberId }).from(A).where(eq(A.deliverableId, id))).map((x) => x.m) : (await assignable(c, d.subteamId)).map((m) => m.id);
   const finished = new Set((await c.db.select({ m: S.memberId }).from(S).where(and(eq(S.deliverableId, id), ne(S.status, "draft")))).map((x) => x.m));
   const people = v.memberIds ?? forWho.filter((m) => !finished.has(m));
   if (!people.length) throw conflict("Everyone has handed this in already.");
   const resources = ((await attachmentsOf(c.db, "deliverable", [id])).get(id) ?? []).map((a) => (a.fileId ? { fileId: a.fileId, label: a.label ?? undefined } : { url: a.url!, label: a.label ?? undefined }));
   return saveDeliverable(c, null, { subteamId: d.subteamId, title: d.title, description: d.description, kind: d.kind, weekOf: v.weekOf, dueAt: v.dueAt, points: d.points, isMajor: d.isMajor, uploadRequired: d.uploadRequired, published: true,
-    assignees: d.audience === "subteam" && people.length === forWho.length ? null : people, checklist: d.checklist, allowDone: d.allowDone, groupWork: d.groupWork, resources, carriedFrom: d.id });
+    assignees: d.audience === "subteam" && people.length === forWho.length ? null : people, checklist: d.checklist, allowDone: d.allowDone, groupWork: d.groupWork, resources, carriedFrom: d.id }, resources.flatMap((a) => ("fileId" in a && a.fileId ? [a.fileId] : [])));
 }
 
 export async function reviewSubmission(c: Ctx, id: string, v: { score: number | null; feedback: string; lateOverride?: number | null; overrideNote?: string | null; reopen?: boolean }) {
@@ -236,7 +240,7 @@ export async function presentWeek(c: Ctx, subteamId: string, week: string) {
 }
 export async function setPresentOrder(c: Ctx, subteamId: string, ids: string[]) {
   if (!canRunSubteam(c.user, subteamId)) throw forbidden("Only this subteam's leads can set the order.");
-  await runAll(c.db, ids.map((id, i) => c.db.update(S).set({ presentOrder: i }).where(and(eq(S.id, id), sql`${S.memberId} in (select ${t.members.id} from ${t.members} where ${onSubteams([subteamId])})`))));
+  await runAll(c.db, ids.map((id, i) => c.db.update(S).set({ presentOrder: i }).where(and(eq(S.id, id), sql`${S.memberId} in (select ${t.members.id} from ${t.members} where ${onSubteams([subteamId])})`, sql`${S.deliverableId} in (select ${D.id} from ${D} where ${or(isNull(D.subteamId), eq(D.subteamId, subteamId))})`))));
 }
 
 /** File names and IDs for the in-browser ZIP. */

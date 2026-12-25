@@ -12,10 +12,10 @@ import { setupOf } from "../access/profile.ts";
 import { type App, body, type C, forbidden, notFound, zId } from "../lib/http.ts";
 
 export const SESSION = "ewb_session", PASS = "ewb_pass", DEVICE = "ewb_device";
-const isLocal = (c: C) => ["localhost", "127.0.0.1"].includes(new URL(c.req.url).hostname);
+export const isLocal = (c: C) => ["localhost", "127.0.0.1"].includes(new URL(c.req.url).hostname);
 /** Needs the local-only config value and a local address, so it can't be switched on by accident on the live site. */
 const devAllowed = (c: C) => c.env.DEV_LOGIN === "1" && isLocal(c);
-export const cookieOpts = (c: C, maxAge: number) => ({ httpOnly: true, secure: new URL(c.req.url).protocol === "https:", sameSite: "Lax" as const, path: "/", maxAge });
+export const cookieOpts = (c: C, maxAge: number) => ({ httpOnly: true, secure: !isLocal(c) || new URL(c.req.url).protocol === "https:", sameSite: "Lax" as const, path: "/", maxAge });
 const client = (c: C) => c.req.header("cf-connecting-ip") ?? "local";
 
 /** Routes that work before sign-in. */

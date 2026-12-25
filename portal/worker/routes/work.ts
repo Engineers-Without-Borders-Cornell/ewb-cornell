@@ -1,17 +1,15 @@
 import { Hono } from "hono";
 import { z } from "zod";
 import { DELIVERABLE_KINDS } from "../../shared/enums.ts";
-import { PART_SIZE } from "../../shared/files.ts";
 import * as F from "../access/files.ts";
 import * as W from "../access/work.ts";
-import { type App, body, query, tooBig, zDay, zId, zMs, zReq, zText, zUrl } from "../lib/http.ts";
+import { type App, body, query, zDay, zId, zMs, zReq, zText, zUrl } from "../lib/http.ts";
 
 export const zAttach = z.array(z.object({ fileId: zId.optional(), url: zUrl.optional(), label: zText(200).optional() }).refine((a) => !!a.fileId !== !!a.url, "send a file or a link")).max(20).default([]);
 
 export const fileRoutes = new Hono<App>()
   .post("/uploads", async (c) => c.json(await F.beginUpload(c.var.ctx, await body(c, z.object({ filename: zReq(200), size: z.number().int().min(1) })))))
   .put("/uploads/:id/parts/:n", async (c) => {
-    if (Number(c.req.header("content-length") ?? 0) > PART_SIZE) throw tooBig("That part is too large.");
     return c.json(await F.uploadPart(c.var.ctx, c.req.param("id"), z.coerce.number().int().min(0).max(20).parse(c.req.param("n")), await c.req.arrayBuffer()));
   })
   .get("/files/:id", async (c) => {

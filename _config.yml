@@ -4,3 +4,5 @@ exclude:
   - portal
   - Claude outputs
   - node_modules
+  - README.md
+  - serve.py
