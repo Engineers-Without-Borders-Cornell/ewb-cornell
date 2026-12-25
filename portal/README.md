@@ -151,17 +151,19 @@ To change the database, edit `worker/db/schema.ts`, run `npm run db:generate`, r
 2. Check the rules against the new syllabus: absence limits, points and the percentage for an S. All of them are editable there.
 3. **Roster → Import a CSV.** You see every change before anything is saved. A semester can't go live with an empty roster.
 4. Add the G-Body dates in **Meetings**, skipping breaks. Subteam leads add their own.
-5. Open **Member info → Form links** and check the headshot folder, resume folder and Canvas safety course that the beginning-of-semester form points to. They live in the semester's settings, not in this public repository, and a new semester starts with a copy.
+5. Open **Member info → Form links** and check the headshot folder, resume folder and Canvas safety course that the beginning-of-semester form points to. They live in the semester's settings, not in this public repository, and a new semester starts with a copy. To load them from a file instead: `npm run form-links -- private/form-links.json --remote`.
 6. Press **Make it live**. The old semester's final standings are saved and it becomes read-only. Anyone not on the new roster can no longer sign in.
 
 ### Account details and the beginning-of-semester form
 
 - **Manage account** holds what almost never changes: Cornell ID number, phone, major, graduation year, and optionally other contact info and a birthday. It belongs to the person, so it carries over every semester. Name, NetID and email come from the roster.
-- **Semester form** is filled in once a semester, in four parts that save as people go. It starts with last semester's hometown, involvements, experience, interests and LinkedIn. Only the ideas for socials are optional.
+- **Semester form** is filled in once a semester, in four parts that save as people go. Only the ideas for socials are optional.
+- **The website part** reads the person's profile from the public [Members page](https://ewbcornell.org/members/), matching on NetID. They confirm it's all up to date or change what isn't, and fill in whatever is missing. Someone who isn't on the website fills in everything, starting with what they wrote last semester. The first sign-in takes major and graduation year from there too.
+- **Website updates** on Member info flags everyone who is new or changed something, sends E-Board a notification once a day at most, and downloads a CSV of only those people. A flag clears when the website shows the same thing, or when E-Board marks it done. New headshots only clear by marking them done. The rules are in `shared/website.ts`, and `worker/lib/website.ts` reads the page. It relies on the `data-member` attribute on each member card, so keep that if you redesign the page.
 - The first time someone signs in, they fill in their account before anything else, then go to the form. They can finish the form later, and Home reminds them. Checking in to a meeting is never held up by either one.
 - **Member info** (E-Board and portal admins) shows who still has to finish, sends a reminder, reads the answers and downloads a CSV. The download is logged. The CSV has Cornell IDs and phone numbers, so keep it out of this repository and delete it when you're done.
 - What someone says about enrollment never changes the roster, because the roster decides how they're graded. Member info marks where the two differ, and an admin can update the roster from there.
-- Turn it all off with **First sign-in setup and beginning-of-semester form** in Semester settings. The questions and rules are in `shared/forms.ts`. Tests: `test/forms.test.ts`.
+- Turn it all off with **First sign-in setup and beginning-of-semester form** in Semester settings. The questions and rules are in `shared/forms.ts`. Tests: `test/forms.test.ts` and `test/website.test.ts`.
 
 ### Project tracker and GBody slides
 

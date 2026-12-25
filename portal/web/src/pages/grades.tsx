@@ -1,11 +1,11 @@
 import { IconAlertTriangle, IconArrowLeft, IconArrowRight, IconCheck, IconCircleX, IconExternalLink } from "@tabler/icons-react";
-import { useRef, useState } from "react";
+import { memo, useCallback, useRef, useState } from "react";
 import { Link } from "react-router";
 import { parseCanvasGradebook } from "@shared/csv.ts";
 import type { GradeResult } from "@shared/rules.ts";
 import type { Settings } from "@shared/settings.ts";
 import { addDays, etDate, etToMs, fmt, fmtDay, msToEtInput, weekOf } from "@shared/time.ts";
-import { api, download, useApi, useSend } from "../lib/api.ts";
+import { api, client, download, useApi, useSend } from "../lib/api.ts";
 import { AttachEditor, AttachList, toDrafts, toInput } from "../lib/attach.tsx";
 import type { Attachment, GradeRow } from "../lib/types.ts";
 import { Actions, Badge, Button, Card, Check, cx, Dialog, Empty, Field, Load, Notice, Page, Select, Table, toast, useMe, useNow } from "../lib/ui.tsx";
@@ -34,14 +34,34 @@ export function MyGrades() {
     <Card title="Surveys and feedback">{d.surveys.length ? <ul className="divide-y divide-line border-t border-line">{d.surveys.map((s) => <li key={s.id} className="flex flex-wrap items-center justify-between gap-2 py-3"><div><p className="font-medium">{s.url ? <a href={s.url} target="_blank" rel="noreferrer" className="link min-h-9">{s.title}</a> : s.title}</p><p className="text-sm text-muted">Due {fmt(s.dueAt)}</p></div>{s.completedAt ? <Badge tone={s.completedAt > s.dueAt ? "warn" : "good"} icon={IconCheck}>{s.completedAt > s.dueAt ? "Done late" : "Done"}</Badge> : s.dueAt < now ? <Badge tone="bad" icon={IconAlertTriangle}>Past due</Badge> : <Badge>Not done</Badge>}</li>)}</ul> : <Empty>No surveys yet.</Empty>}<p className="mt-3 text-xs text-muted">Your leads record these. Finishing less than 48 hours late earns half credit.</p></Card></>}</Load></Page>;
 }
 
+interface Book { rows: GradeRow[]; settings: Settings["grading"] }
+const setCell = (id: string, week: string, score: number | null) => client.setQueryData<Book>(["/grades"], (d) => d && { ...d, rows: d.rows.map((r) => (r.member.id !== id ? r : { ...r, weekly: [...r.weekly.filter((w) => w.weekOf !== week), ...(score == null ? [] : [{ weekOf: week, score }])].sort((a, b) => a.weekOf.localeCompare(b.weekOf)) })) });
+/* Scores show the moment they're clicked and save behind the scenes, so a lead can go down the list without waiting.
+   Clicks on the same person's week save in order. Grades refresh once, after the last save. */
+const cells = new Map<string, { saved: number | null; last: number; chain: Promise<void> }>();
+let clicks = 0, refresh: ReturnType<typeof setTimeout> | undefined;
+function saveScore(id: string, week: string, was: number | null, score: number | null) {
+  const key = `${id} ${week}`, n = ++clicks, cell = cells.get(key) ?? { saved: was, last: n, chain: Promise.resolve() };
+  clearTimeout(refresh); void client.cancelQueries({ queryKey: ["/grades"] }); setCell(id, week, score); cell.last = n; cells.set(key, cell);
+  cell.chain = cell.chain.then(async () => {
+    try { await api("/weekly-scores", { method: "PUT", body: { memberId: id, weekOf: week, score } }); cell.saved = score; }
+    catch (e) { if (cell.last === n) setCell(id, week, cell.saved); toast(e instanceof Error ? e.message : "That score didn't save. Try again.", true); }
+    if (cell.last === n) cells.delete(key);
+    if (!cells.size) { clearTimeout(refresh); refresh = setTimeout(() => { void client.invalidateQueries({ refetchType: "none" }); void client.refetchQueries({ queryKey: ["/grades"], type: "active" }); }, 700); }
+  });
+}
+const ScoreRow = memo(function ScoreRow({ r, week, canScore, mine, showSub, onEval }: { r: GradeRow; week: string; canScore: boolean; mine: boolean; showSub: boolean; onEval: (r: GradeRow) => void }) {
+  const now = r.weekly.find((w) => w.weekOf === week)?.score;
+  return <tr><td className="cell"><Link to={`/lead/members/${r.member.id}`} className="font-medium text-brand-ink underline-offset-4 hover:underline">{r.member.name}</Link><p className="text-xs text-muted">{[showSub && r.member.subteam, r.member.course === "1400" && "ENGRG 1400"].filter(Boolean).join(", ")}</p></td>
+    <td className="cell">{canScore ? <div role="group" aria-label={`${r.member.name}, week of ${fmtDay(week)}`} className="flex gap-1">{[1, 2, 3, 4, 5].map((n) => <button key={n} aria-pressed={now === n} aria-label={`${n} of 5`} onClick={() => saveScore(r.member.id, week, now ?? null, now === n ? null : n)} className={cx("size-11 rounded-lg border text-sm font-medium sm:size-9", now === n ? "border-brand-ink bg-brand-ink text-white" : "border-line-strong hover:bg-brand-soft")}>{n}</button>)}</div> : now ?? <span className="text-muted">{mine ? "Someone else scores you" : "None"}</span>}</td>
+    <td className="cell tabular-nums text-muted">{r.weekly.map((w) => w.score).join(" ") || "None"}</td><td className="cell">{canScore ? <Button small kind="quiet" onClick={() => onEval(r)}>{r.evaluation == null ? "Add" : `${r.evaluation} of 5`}</Button> : r.evaluation ?? ""}</td><td className="cell tabular-nums">{r.grade.percent == null ? "" : `${r.grade.percent}%`}</td><td className="cell"><StBadge s={r.grade.status} />{r.grade.reasons[0] && <p className="mt-1 max-w-56 text-xs text-muted">{r.grade.reasons[0]}</p>}</td></tr>;
+});
+
 export function Gradebook() {
-  const me = useMe(), subs = me.subteams.filter((s) => me.user.seesAll || me.user.readOf.includes(s.id)), q = useApi<{ rows: GradeRow[]; settings: Settings["grading"] }>("/grades"), [week, setWeek] = useState(weekOf(etDate(me.now))), [sub, setSub] = useState(""), [evalOf, setEval] = useState<GradeRow | null>(null);
-  const score = useSend((v: { memberId: string; score: number | null }) => api("/weekly-scores", { method: "PUT", body: { ...v, weekOf: week } }));
+  const me = useMe(), subs = me.subteams.filter((s) => me.user.seesAll || me.user.readOf.includes(s.id)), q = useApi<Book>("/grades"), [week, setWeek] = useState(weekOf(etDate(me.now))), [sub, setSub] = useState(""), [evalOf, setEval] = useState<GradeRow | null>(null), onEval = useCallback((r: GradeRow) => setEval(r), []);
   return <Page title="Scores" lead="Score each person's week from 1 to 5. Click the same number again to clear it." actions={me.user.seesAll && <Button kind="plain" onClick={async () => { try { const r = await fetch("/api/exports/gradebook"); if (!r.ok) throw 0; download(`gradebook-${etDate(me.now)}.csv`, await r.blob()); } catch { toast("The export didn't work. Try again.", true); } }}>Export CSV</Button>}>
     <div className="flex flex-wrap items-end gap-3"><Field label="Week starting Monday" className="w-full sm:w-auto">{(p) => <div className="flex gap-2"><Button kind="plain" aria-label="Earlier week" onClick={() => setWeek(addDays(week, -7))}><IconArrowLeft size={18} aria-hidden /></Button><input {...p} type="date" className="input flex-1 sm:!w-44 sm:flex-none" value={week} onChange={(e) => e.target.value && setWeek(weekOf(e.target.value))} /><Button kind="plain" aria-label="Later week" onClick={() => setWeek(addDays(week, 7))}><IconArrowRight size={18} aria-hidden /></Button></div>}</Field>{subs.length > 1 && <Field label="Subteam" className="w-56">{(p) => <Select {...p} value={sub} onChange={setSub} options={[["", me.user.seesAll ? "All subteams" : "All my subteams"], ...subs.map((s) => [s.id, s.name] as const)]} />}</Field>}</div>
-    <Card><Load q={q}>{(d) => { const rows = d.rows.filter((r) => !sub || r.member.subteamId === sub); return rows.length ? <><Table label="Scores" head={["Name", `Week of ${fmtDay(week)}`, "All weeks", "Evaluation", "So far", "Status"]}>{rows.map((r) => { const now = r.weekly.find((w) => w.weekOf === week)?.score, canScore = r.canScore && !me.readOnly; return <tr key={r.member.id}><td className="cell"><Link to={`/lead/members/${r.member.id}`} className="font-medium text-brand-ink underline-offset-4 hover:underline">{r.member.name}</Link><p className="text-xs text-muted">{[subs.length > 1 && r.member.subteam, r.member.course === "1400" && "ENGRG 1400"].filter(Boolean).join(", ")}</p></td>
-      <td className="cell">{canScore ? <div role="group" aria-label={`${r.member.name}, week of ${fmtDay(week)}`} className="flex gap-1">{[1, 2, 3, 4, 5].map((n) => <button key={n} aria-pressed={now === n} aria-label={`${n} of 5`} disabled={score.isPending} onClick={() => score.mutate({ memberId: r.member.id, score: now === n ? null : n })} className={cx("size-11 rounded-lg border text-sm font-medium sm:size-9", now === n ? "border-brand-ink bg-brand-ink text-white" : "border-line-strong hover:bg-brand-soft")}>{n}</button>)}</div> : now ?? <span className="text-muted">{r.member.id === me.user.memberId ? "Someone else scores you" : "None"}</span>}</td>
-      <td className="cell tabular-nums text-muted">{r.weekly.map((w) => w.score).join(" ") || "None"}</td><td className="cell">{canScore ? <Button small kind="quiet" onClick={() => setEval(r)}>{r.evaluation == null ? "Add" : `${r.evaluation} of 5`}</Button> : r.evaluation ?? ""}</td><td className="cell tabular-nums">{r.grade.percent == null ? "" : `${r.grade.percent}%`}</td><td className="cell"><StBadge s={r.grade.status} />{r.grade.reasons[0] && <p className="mt-1 max-w-56 text-xs text-muted">{r.grade.reasons[0]}</p>}</td></tr>; })}</Table><p className="mt-3 text-xs text-muted">{effortText(d.settings.effort)}</p></> : <Empty>No members to score yet.</Empty>; }}</Load></Card>{evalOf && <EvalForm r={evalOf} onClose={() => setEval(null)} />}</Page>;
+    <Card><Load q={q}>{(d) => { const rows = d.rows.filter((r) => !sub || r.member.subteamId === sub); return rows.length ? <><Table label="Scores" head={["Name", `Week of ${fmtDay(week)}`, "All weeks", "Evaluation", "So far", "Status"]}>{rows.map((r) => <ScoreRow key={r.member.id} r={r} week={week} canScore={r.canScore === true && !me.readOnly} mine={r.member.id === me.user.memberId} showSub={subs.length > 1} onEval={onEval} />)}</Table><p className="mt-3 text-xs text-muted">{effortText(d.settings.effort)}</p></> : <Empty>No members to score yet.</Empty>; }}</Load></Card>{evalOf && <EvalForm r={evalOf} onClose={() => setEval(null)} />}</Page>;
 }
 function EvalForm({ r, onClose }: { r: GradeRow; onClose: () => void }) {
   const [v, set] = useState({ score: String(r.evaluation ?? 5), note: "" }), save = useSend(() => api(`/evaluations/${r.member.id}`, { method: "PUT", body: { score: Number(v.score), note: v.note || null } }), "Saved.");

@@ -66,7 +66,7 @@ const CARDS: Record<Stop["to"], (me: Me) => (Bit | false)[]> = {
   "/work?assign=1": () => [{ text: "Press **Assign work** to give out work to your subteam or exec team. It can go to everyone, a group or one person." }],
   "/account": () => [{ text: "Your phone number, major and other details. They carry over each semester, so change them here only when something changes.", find: "Manage account" }],
   "/semester-form": () => [{ text: "Everyone fills this in once a semester. It saves as you go, so you can stop and come back.", find: "Semester form" }],
-  "/lead/info": () => [{ text: "See who still has to fill in their details or form, and **Remind** them. Add this semester's folders under **Form links** first.", find: "Form links" }],
+  "/lead/info": () => [{ text: "See who still has to fill in their details or form, and **Remind** them. Website changes are flagged at the top.", find: "Form links" }],
   "/work/plan": (me) => [{ text: `Last week, this week and next, side by side.${who(me).runs ? " **Carry over** gives unfinished work another week." : ""}`, find: "Carry over|This week" }],
   "/lead/review": () => [{ text: "Work waiting for your feedback, oldest first. Press **Open**, then **Review** beside the person's name." }],
   "/lead/members": (me) => [{ text: `A page for each person on your teams.${who(me).runs ? " After a one-on-one, open theirs and add a check-in note." : ""}`, find: "Name" }],

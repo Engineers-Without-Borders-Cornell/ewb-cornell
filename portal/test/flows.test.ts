@@ -245,7 +245,9 @@ describe("scheduled jobs", () => {
   it("takes signed backup reports and warns when they stop", async () => {
     const send = async (data: object, key = env.OPS_KEY) => { const b = JSON.stringify(data), sig = [...(await hmac(key, b))].map((x) => x.toString(16).padStart(2, "0")).join(""); return (await raw("POST", "/ops/backup-report", { body: b, headers: { "x-signature": sig } })).status; }, at = Date.now() / 1000;
     expect(await send({ at, ok: true, driveUsedPercent: 85 })).toBe(200); expect(await send({ at, ok: true }, "the-wrong-key-but-long-enough")).toBe(403); expect(await send({ at: at - 5000, ok: true })).toBe(403);
-    await recordBackup(env, { ok: false }, now + 11 * DAY); await tick(env, now + 12 * DAY); const n = (await db.select().from(t.notifications)).filter((x) => x.kind === "ops" && x.at > now + 11 * DAY); expect(n.map((x) => x.title).join()).toMatch(/No backup has succeeded since/); expect(n.map((x) => x.title).join()).toMatch(/85% full/);
+    // The daily job waits until 3 AM in New York, so step past it if the tests run at night.
+    let later = now + 12 * DAY; while (etParts(later).hour < 3) later += HOUR;
+    await recordBackup(env, { ok: false }, now + 11 * DAY); await tick(env, later); const n = (await db.select().from(t.notifications)).filter((x) => x.kind === "ops" && x.at > now + 11 * DAY); expect(n.map((x) => x.title).join()).toMatch(/No backup has succeeded since/); expect(n.map((x) => x.title).join()).toMatch(/85% full/);
   });
 });
 

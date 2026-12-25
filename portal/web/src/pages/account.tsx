@@ -3,6 +3,7 @@ import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { useNavigate } from "react-router";
 import { ENROLLMENT, ENROLLMENTS, type FormAnswers, formProblems, gradYears, NO_LINKS, PARTS, type Problems, type Profile, profileProblems, schoolYear } from "@shared/forms.ts";
 import { fmt } from "@shared/time.ts";
+import { SITE_ANSWERS, SITE_KEYS, SITE_LABELS, type SiteProfile } from "@shared/website.ts";
 import { api, client, useApi, useSend } from "../lib/api.ts";
 import { Badge, Button, Check, cx, Field, Load, Notice, Page, Select, toast, useMe } from "../lib/ui.tsx";
 
@@ -36,7 +37,7 @@ const toProblem = (el: HTMLElement | null) => requestAnimationFrame(() => { cons
 
 /* ---------- Account details ---------- */
 
-interface Account { name: string; netid: string; email: string; profile: Profile; updatedAt: number | null }
+interface Account { name: string; netid: string; email: string; profile: Profile; updatedAt: number | null; /** Major and graduation year came from the website. */ fromSite: boolean }
 
 function AccountForm({ a, button, onSave }: { a: Account; button: string; onSave: (v: Profile) => Promise<void> }) {
   const me = useMe(), [v, set] = useState(a.profile), [tried, setTried] = useState(false), ref = useRef<HTMLFormElement>(null), errs: Problems<Profile> = tried ? profileProblems(v) : {}, save = useSend(() => onSave(v));
@@ -49,7 +50,7 @@ function AccountForm({ a, button, onSave }: { a: Account; button: string; onSave
       <Line label="Major" maxLength={120} value={v.major} onChange={on("major")} err={errs.major} />
       <Line label="Other contact info (optional)" maxLength={300} hint="Like another email or a messaging app." value={v.otherContact} onChange={on("otherContact")} />
     </div>
-    <PickOther label="Graduation year" ask="Your graduation year" value={v.gradYear} options={gradYears(me.semester.startsOn)} onChange={on("gradYear")} err={errs.gradYear} />
+    <PickOther label="Graduation year" ask="Your graduation year" value={v.gradYear} options={gradYears(me.semester.startsOn)} onChange={on("gradYear")} err={errs.gradYear} hint={a.fromSite ? "Your major and graduation year came from the EWB website. Check they're right." : undefined} />
     <Line label="Birthday (optional)" type="date" autoComplete="bday" className="sm:max-w-xs" hint="For EWBirthday announcements. Leave it empty if you'd rather not share it." value={v.birthday} onChange={on("birthday")} />
     <div className="flex flex-wrap items-center gap-x-5 gap-y-3 border-t border-line pt-6"><Button type="submit" className="max-sm:min-h-12 max-sm:w-full" busy={save.isPending}>{button}</Button><p className="min-w-0 flex-1 basis-52 text-sm text-muted">Only you, E-Board and portal admins can see this.</p></div></form>;
 }
@@ -71,7 +72,14 @@ export function Setup({ onSkip }: { /** Only in demo mode, where the person is i
 
 /* ---------- Beginning-of-semester form ---------- */
 
-interface Form { answers: FormAnswers; submittedAt: number | null; updatedAt: number | null; carried: boolean }
+interface Form { answers: FormAnswers; submittedAt: number | null; updatedAt: number | null; carried: boolean; /** Their profile on ewbcornell.org, if they have one. */ site: SiteProfile | null }
+
+/** What visitors see on the website today. */
+function OnTheSite({ site }: { site: SiteProfile }) {
+  return <section aria-label="Your profile on the website"><div className="mb-4 flex items-center gap-4">{site.photo && <img src={site.photo} alt="Your headshot on the website" width={80} height={80} className="size-20 shrink-0 rounded-xl bg-line object-cover" />}
+    <div className="min-w-0"><h3>On the website now</h3><Out to="https://ewbcornell.org/members/">See the Members page</Out></div></div>
+    <dl className="border-b border-line">{SITE_KEYS.filter((k) => k !== "photo" && site[k]).map((k) => <div key={k} className="border-t border-line py-3 sm:grid sm:grid-cols-[13rem_1fr] sm:gap-6"><dt className="text-sm text-muted">{SITE_LABELS[k]}</dt><dd className="min-w-0 whitespace-pre-wrap break-words">{site[k]}</dd></div>)}</dl></section>;
+}
 
 export function SemesterForm() {
   const me = useMe(), q = useApi<Form>("/semester-form"), [edit, setEdit] = useState(false);
@@ -82,11 +90,11 @@ export function SemesterForm() {
 }
 
 function Questions({ f, onDone }: { f: Form; onDone: () => void }) {
-  const me = useMe(), go = useNavigate(), ref = useRef<HTMLFormElement>(null), [v, set] = useState(f.answers), [tried, setTried] = useState<number[]>([]);
+  const me = useMe(), go = useNavigate(), ref = useRef<HTMLFormElement>(null), [v, set] = useState(f.answers), [tried, setTried] = useState<number[]>([]), [photo, setPhoto] = useState(f.answers.headshot);
   // Come back to the first part that isn't finished.
-  const [at, setAt] = useState(() => { const p = formProblems(f.answers), i = f.updatedAt && !f.submittedAt ? PARTS.findIndex((x) => x.fields.some((k) => p[k])) : 0; return i < 0 ? PARTS.length - 1 : i; });
+  const [at, setAt] = useState(() => { const p = formProblems(f.answers, !!f.site), i = f.updatedAt && !f.submittedAt ? PARTS.findIndex((x) => x.fields.some((k) => p[k])) : 0; return i < 0 ? PARTS.length - 1 : i; });
   const part = PARTS[at]!, last = at === PARTS.length - 1, sent = !!f.submittedAt, links = me.semester.settings.formLinks ?? NO_LINKS, year = schoolYear(me.semester.startsOn);
-  const problems = formProblems(v), errs: Problems<FormAnswers> = tried.includes(at) ? problems : {}, on = <K extends keyof FormAnswers>(k: K) => (x: FormAnswers[K]) => set((o) => ({ ...o, [k]: x }));
+  const site = f.site, problems = formProblems(v, !!site && !sent), errs: Problems<FormAnswers> = tried.includes(at) ? problems : {}, on = <K extends keyof FormAnswers>(k: K) => (x: FormAnswers[K]) => set((o) => ({ ...o, [k]: x }));
   const move = (n: number) => { setAt(n); scrollTo(0, 0); };
   /** Each part saves as they leave it, so they can close the page and pick it up on another phone or computer. */
   const keep = async () => { if (sent) return; await api("/semester-form", { method: "PUT", body: { answers: v, submit: false } }); client.setQueryData<Form>(["/semester-form"], (o) => (o ? { ...o, answers: v, updatedAt: Date.now() } : o)); };
@@ -101,6 +109,11 @@ function Questions({ f, onDone }: { f: Form; onDone: () => void }) {
     send.mutate(undefined, { onSuccess: () => { onDone(); scrollTo(0, 0); } });
   };
   const line = (k: "hometown" | "involvements" | "experience" | "interests" | "linkedin" | "goals" | "worked" | "different" | "social", label: string, hint?: ReactNode, rows?: number) => <Line label={label} hint={hint} rows={rows} maxLength={k === "hometown" ? 200 : k === "linkedin" ? 500 : k === "interests" ? 2000 : 3000} value={v[k]} onChange={on(k)} err={errs[k]} />;
+  /** Saying it's all right means the website's own words go in, whatever they had typed before. */
+  const check = (x: "same" | "edit") => set((o) => ({ ...o, website: x, ...(x === "same" && site ? { ...Object.fromEntries(SITE_ANSWERS.filter((k) => site[k]).map((k) => [k, site[k]])), ...(site.linkedin ? { linkedinSoon: false } : {}), keepPhoto: !!site.photo, headshot: !site.photo && o.headshot } : {}) }));
+  /** Everything for someone new or editing. After "it's all right", only what the website doesn't have. */
+  const asks = (k: keyof SiteProfile) => !site || sent || v.website === "edit" || (v.website === "same" && !site[k]);
+  const gaps = v.website === "same" && !!site && !sent && SITE_KEYS.some((k) => k !== "major" && k !== "gradYear" && !site[k]);
   const teams = me.subteams.filter((s) => s.active !== false).map((s) => s.name), title = <h2 id="part" className="mb-6">{part.title}</h2>;
 
   return <Page title="Beginning-of-semester form" lead={sent ? "Change what you need, then save it on the last part." : `${me.semester.name}. It takes about ten minutes, and each part saves as you go.`} actions={<Button kind="plain" busy={next.isPending && next.variables === "later"} onClick={() => (sent ? onDone() : next.mutate("later"))}>{sent ? "Cancel" : "Finish later"}</Button>}>
@@ -114,19 +127,25 @@ function Questions({ f, onDone }: { f: Form; onDone: () => void }) {
           {v.enrollment === "3400" && <><Pick label="Have you enrolled in ENGRG 3400 yet?" value={v.enrolled} options={[["yes", "Yes"], ["soon", "No, but I will ASAP"]]} onChange={on("enrolled")} err={errs.enrolled} />
             <Pick label="How many credits?" value={v.credits ? String(v.credits) as "1" | "2" | "3" : ""} options={[["1", "1"], ["2", "2"], ["3", "3"]]} onChange={(x) => on("credits")(Number(x))} err={errs.credits} /></>}</>}
         {at === 1 && <>
-          <p className="text-muted">We use this to feature our members on the EWB Cornell website, so write it for anyone to read.{f.carried && " We filled in what you wrote last time. Check that it's still right."}</p>
-          <Field label="Subteam" hint={errs.subteam ? <Say err={errs.subteam} /> : undefined}>{(p) => <Select {...p} value={v.subteam} onChange={on("subteam")} options={[...(teams.includes(v.subteam) ? [] : [["", "Choose your subteam"] as const]), ...teams.map((s) => [s, s] as const)]} />}</Field>
-          <PickOther label="Role" ask="Your role" value={v.role} options={["Member", "Subteam Lead"]} onChange={on("role")} err={errs.role} hint="Digital Agriculture: choose Other and say Hardware, Software or ML Team Member." />
-          {line("hometown", "Hometown")}
-          {line("involvements", "Other campus involvements", "Clubs other than EWB, with any officer roles, like Club Name (President). TA roles count too.", 3)}
-          {line("experience", "Professional experience", "Research, internships or other work, ideally from the last 2 years. Put each company and job title on its own line.", 3)}
-          {line("interests", "Interests", undefined, 2)}
-          {line("linkedin", "LinkedIn profile", "Write NA if you don't have one, though we recommend making one.")}
-          <section aria-label="Headshot"><h3 className="mb-3">Headshot</h3><ol className="mb-3 list-decimal space-y-2 pl-5 text-sm marker:text-muted">
-            <li>Pick the most professional one you have, in the EWB quarter zip if you can.{links.pastHeadshots.length > 0 && <> If you had one taken with us, choose your favorite from {links.pastHeadshots.map((x, i) => <span key={x.url}>{i > 0 && " or "}<Out to={x.url}>{x.label}</Out></span>)}.</>}</li>
+          <p className="text-muted">We use this to feature our members on the EWB Cornell website, so write it for anyone to read.{!site && f.carried && " We filled in what you wrote last time. Check that it's still right."}</p>
+          {site && !sent && <><OnTheSite site={site} />
+            <Pick stacked label="Is all of this still right?" value={v.website} options={[["same", "Yes, I confirm it's all up to date"], ["edit", "No, I need to change something"]]} onChange={check} err={errs.website} /></>}
+          {gaps && <div><h3>Not on the website yet</h3><p className="mt-1 text-muted">Fill these in to complete your profile.</p></div>}
+          {(sent || v.website === "edit") && <p className="text-sm text-muted">To change your major or graduation year, use Manage account. We'll update the website to match.</p>}
+          {asks("subteam") && <Field label="Subteam" hint={errs.subteam ? <Say err={errs.subteam} /> : undefined}>{(p) => <Select {...p} value={v.subteam} onChange={on("subteam")} options={[...(teams.includes(v.subteam) ? [] : [["", "Choose your subteam"] as const]), ...teams.map((s) => [s, s] as const)]} />}</Field>}
+          {asks("role") && <PickOther key={v.website} label="Role" ask="Your role" value={v.role} options={["Member", "Subteam Lead"]} onChange={on("role")} err={errs.role} hint="Digital Agriculture: choose Other and say Hardware, Software or ML Team Member." />}
+          {asks("hometown") && line("hometown", "Hometown")}
+          {asks("involvements") && line("involvements", "Other campus involvements", "Clubs other than EWB, with any officer roles, like Club Name (President). TA roles count too.", 3)}
+          {asks("experience") && line("experience", "Professional experience", "Research, internships or other work, ideally from the last 2 years. Put each company and job title on its own line.", 3)}
+          {asks("interests") && line("interests", "Interests", undefined, 2)}
+          {asks("linkedin") && <div className="space-y-3">{!v.linkedinSoon && line("linkedin", "LinkedIn profile", "Paste the link to your profile.")}{v.linkedinSoon && <p className="text-sm font-medium">LinkedIn profile</p>}
+            <Check label="I don't have one yet, but I'll make one ASAP" checked={v.linkedinSoon} onChange={(x) => set((o) => ({ ...o, linkedinSoon: x, linkedin: x ? "" : o.linkedin }))} /></div>}
+          {asks("photo") && <section aria-label="Headshot">{site?.photo ? <Pick stacked label="Headshot" value={v.keepPhoto ? "keep" : photo ? "new" : ""} options={[["keep", "Keep the one on the website"], ["new", "I have a new one"]]} onChange={(x) => { setPhoto(x === "new"); set((o) => ({ ...o, keepPhoto: x === "keep", headshot: false })); }} err={photo ? undefined : errs.headshot && "Choose one."} /> : <h3 className="mb-3">Headshot</h3>}
+            {(!site?.photo || photo) && <div className={site?.photo ? "mt-4" : ""}><ol className="mb-3 list-decimal space-y-2 pl-5 text-sm marker:text-muted">
+            <li>{links.pastHeadshots.length > 0 ? "Choose one in the EWB quarter zip if you have it. If not, pick the most professional one you have." : "Pick the most professional one you have, in the EWB quarter zip if you can."}{links.pastHeadshots.length > 0 && <> If we took yours in a past semester, choose your favorite from {links.pastHeadshots.map((x, i) => <span key={x.url}>{i > 0 && " or "}<Out to={x.url}>{x.label}</Out></span>)}.</>}</li>
             <li>Name the file with your full name, like {me.user.name.trim().replace(/\s+/g, "_")}.jpg. It has to be a .jpg or .png.</li>
             <li>{links.headshots ? <>Upload it to <Out to={links.headshots}>the headshots folder</Out>.</> : "Upload it to this semester's headshots folder. E-Board has the link."}</li></ol>
-            <Check label="I uploaded my headshot, named it with my full name, and it's a .jpg or .png" checked={v.headshot} onChange={on("headshot")} />{errs.headshot && <p className="mt-1 text-xs"><Say err={errs.headshot} /></p>}</section></>}
+            <Check label="I uploaded my headshot, named it with my full name, and it's a .jpg or .png" checked={v.headshot} onChange={on("headshot")} />{errs.headshot && <p className="mt-1 text-xs"><Say err={errs.headshot} /></p>}</div>}</section>}</>}
         {at === 2 && <>
           <p className="text-muted">Tell us what you want from EWB. E-Board reads every answer.</p>
           {line("goals", "What do you want to get out of EWB, and what experience do you want to gain?", "Technical skills, professional skills, anything else.", 3)}
@@ -147,7 +166,7 @@ export function Answers({ a }: { a: FormAnswers }) {
   const when = (v: string) => (v === "yes" ? "Yes" : "Not yet, but soon");
   const rows: Record<string, [string, ReactNode][]> = {
     "Course enrollment": [["Taking part", a.enrollment ? ENROLLMENT[a.enrollment] : ""], ...(a.enrollment === "3400" ? [["Enrolled already", when(a.enrolled)], ["Credits", a.credits]] as [string, ReactNode][] : [])],
-    "EWB website": [["Subteam", a.subteam], ["Role", a.role], ["Hometown", a.hometown], ["Campus involvements", a.involvements], ["Professional experience", a.experience], ["Interests", a.interests], ["LinkedIn", /^https:/.test(a.linkedin) ? <a href={a.linkedin} target="_blank" rel="noreferrer" className="link">{a.linkedin.replace(/^https:\/\/(www\.)?/, "")}</a> : a.linkedin]],
+    "EWB website": [["Website profile", a.website === "same" ? "Confirmed as still up to date" : a.website === "edit" ? "Edited" : ""], ["Subteam", a.subteam], ["Role", a.role], ["Hometown", a.hometown], ["Campus involvements", a.involvements], ["Professional experience", a.experience], ["Interests", a.interests], ["LinkedIn", /^https:/.test(a.linkedin) ? <a href={a.linkedin} target="_blank" rel="noreferrer" className="link">{a.linkedin.replace(/^https:\/\/(www\.)?/, "")}</a> : a.linkedinSoon ? "No profile yet, will make one" : a.linkedin], ["Headshot", a.headshot ? "Uploaded a new one" : a.keepPhoto ? "Keep the one on the website" : ""]],
     "Feedback": [["Goals", a.goals], ["What has helped", a.worked], ["What should be different", a.different], ["Resume in the Drive", when(a.resume)], ["Ideas for socials", a.social]],
   };
   return <div className="space-y-8">{Object.entries(rows).map(([t, l]) => <section key={t}><h3 className="mb-3">{t}</h3><dl className="border-b border-line">{l.filter(([, x]) => x !== "" && x != null).map(([k, x]) => <div key={k} className="border-t border-line py-3 sm:grid sm:grid-cols-[13rem_1fr] sm:gap-6"><dt className="text-sm text-muted">{k}</dt><dd className="min-w-0 whitespace-pre-wrap break-words">{x}</dd></div>)}</dl></section>)}</div>;

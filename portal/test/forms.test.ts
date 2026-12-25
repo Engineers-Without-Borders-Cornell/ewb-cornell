@@ -24,10 +24,10 @@ describe("what has to be filled in", () => {
     // Every answer is on one of the screens, or nobody could ever fix it.
     expect(PARTS.flatMap((p) => p.fields).sort()).toEqual(Object.keys(BLANK_FORM).sort());
   });
-  it("takes a LinkedIn link or NA, and nothing else", () => {
+  it("takes a LinkedIn link or the box that says there isn't one yet, and nothing else", () => {
     expect(linkedInUrl("linkedin.com/in/example")).toBe("https://linkedin.com/in/example"); expect(linkedInUrl("http://www.linkedin.com/in/x")).toBe("https://www.linkedin.com/in/x");
-    for (const ok of ["NA", "n/a", "https://www.linkedin.com/in/x"]) expect(formProblems({ ...DONE, linkedin: ok })).toEqual({});
-    for (const bad of ["", "me", "https://evil.test/linkedin.com/in/x", "javascript:alert(1)//linkedin.com/x", "https://notlinkedin.com/in/x"]) expect(formProblems({ ...DONE, linkedin: bad }).linkedin, bad).toBeTruthy();
+    expect(formProblems({ ...DONE, linkedin: "https://www.linkedin.com/in/x" })).toEqual({}); expect(formProblems({ ...DONE, linkedin: "", linkedinSoon: true })).toEqual({});
+    for (const bad of ["", "NA", "me", "https://evil.test/linkedin.com/in/x", "javascript:alert(1)//linkedin.com/x", "https://notlinkedin.com/in/x"]) expect(formProblems({ ...DONE, linkedin: bad }).linkedin, bad).toBeTruthy();
   });
   it("offers the right years", () => {
     expect(gradYears("2026-08-24")).toEqual(["2027", "2028", "2029", "2030"]); expect(gradYears("2027-01-25")).toEqual(["2027", "2028", "2029", "2030"]);
@@ -67,10 +67,10 @@ describe("the first sign-in", () => {
     expect((await call("ann", "GET", "/semester-form")).body.answers).toMatchObject({ enrollment: "volunteer", credits: null, enrolled: "" });
   });
   it("shows E-Board the answers, and leaves the roster alone", async () => {
-    const row = (await call("board", "GET", "/member-info")).body.find((r: { id: string }) => r.id === "ann"); expect(row).toMatchObject({ account: true, enrollment: "volunteer", course: "3400" }); expect(JSON.stringify(row)).not.toContain("5550199");
+    const row = (await call("board", "GET", "/member-info")).body.people.find((r: { id: string }) => r.id === "ann"); expect(row).toMatchObject({ account: true, enrollment: "volunteer", course: "3400" }); expect(JSON.stringify(row)).not.toContain("5550199");
     expect((await call("board", "GET", "/member-info/ann")).body).toMatchObject({ profile: { cornellId: "5550199" }, answers: { goals: "secret goal", linkedin: "https://linkedin.com/in/example" } });
     for (const who of ["bob", "lead1", "exec1", "advisor"]) expect((await call(who, "GET", "/member-info/ann")).status, who).toBe(403);
-    expect((await call("board", "GET", "/member-info")).body.map((r: { id: string }) => r.id)).not.toContain("advisor");
+    expect((await call("board", "GET", "/member-info")).body.people.map((r: { id: string }) => r.id)).not.toContain("advisor");
   });
   it("downloads everyone, in a file Excel reads properly", async () => {
     await db.update(t.people).set({ name: "Zoë Núñez" }).where(eq(t.people.id, "p_ann")); await call("ann", "PUT", "/account", ME);

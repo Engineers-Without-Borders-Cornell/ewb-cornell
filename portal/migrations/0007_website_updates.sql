@@ -1,0 +1,1 @@
+ALTER TABLE `semester_forms` ADD `posted` text;

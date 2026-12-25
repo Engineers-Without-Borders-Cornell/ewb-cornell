@@ -20,12 +20,13 @@ export const courseFor = (e: Enrollment | ""): Course | null => (e === "3400" ||
 
 export interface FormAnswers {
   enrollment: Enrollment | ""; /** Only for ENGRG 3400. */ enrolled: "yes" | "soon" | ""; credits: number | null;
-  subteam: string; role: string; hometown: string; involvements: string; experience: string; interests: string; linkedin: string; headshot: boolean;
+  subteam: string; role: string; hometown: string; involvements: string; experience: string; interests: string; linkedin: string; /** "I don't have one yet." */ linkedinSoon: boolean;
+  /** Whether the profile on the website is still right. Empty for someone who isn't on it. */ website: "same" | "edit" | ""; /** They uploaded a new headshot. */ headshot: boolean; /** The photo on the website stays. */ keepPhoto: boolean;
   goals: string; worked: string; different: string; resume: "yes" | "soon" | "";
   safety: boolean; social: string;
 }
 export const BLANK_FORM: FormAnswers = {
-  enrollment: "", enrolled: "", credits: null, subteam: "", role: "", hometown: "", involvements: "", experience: "", interests: "", linkedin: "", headshot: false,
+  enrollment: "", enrolled: "", credits: null, subteam: "", role: "", hometown: "", involvements: "", experience: "", interests: "", linkedin: "", linkedinSoon: false, website: "", headshot: false, keepPhoto: false,
   goals: "", worked: "", different: "", resume: "", safety: false, social: "",
 };
 /** Answers worth copying from someone's last form. The rest is asked fresh each semester. */
@@ -36,7 +37,7 @@ export const ProfileInput = z.object({ cornellId: text(20), phone: text(40), oth
 /** Lenient, so a half-finished form can be saved. `formProblems` decides whether it can be sent. */
 export const FormInput = z.object({
   enrollment: z.union([z.enum(ENROLLMENTS), z.literal("")]), enrolled: z.enum(["yes", "soon", ""]), credits: z.number().int().min(1).max(3).nullable(),
-  subteam: text(80), role: text(120), hometown: text(200), involvements: text(3000), experience: text(3000), interests: text(2000), linkedin: text(500), headshot: z.boolean(),
+  subteam: text(80), role: text(120), hometown: text(200), involvements: text(3000), experience: text(3000), interests: text(2000), linkedin: text(500), linkedinSoon: z.boolean().default(false), website: z.enum(["same", "edit", ""]).default(""), headshot: z.boolean(), keepPhoto: z.boolean().default(false),
   goals: text(3000), worked: text(3000), different: text(3000), resume: z.enum(["yes", "soon", ""]), safety: z.boolean(), social: text(3000),
 });
 
@@ -52,16 +53,18 @@ export function profileProblems(p: Profile): Problems<Profile> {
 }
 const isLink = (s: string) => /^(https?:\/\/)?([\w-]+\.)*linkedin\.com\/\S+$/i.test(s.trim());
 export const noLinkedIn = (s: string) => /^n\/?a$/i.test(s.trim());
-/** Turns "linkedin.com/in/me" into a full link. "NA" stays as it is. */
+/** Turns "linkedin.com/in/me" into a full link. */
 export const linkedInUrl = (s: string) => (isLink(s) ? (/^https?:\/\//i.test(s.trim()) ? s.trim().replace(/^http:/i, "https:") : `https://${s.trim()}`) : null);
-export function formProblems(f: FormAnswers): Problems<FormAnswers> {
+/** `onSite` is whether they have a profile on the website to look over. */
+export function formProblems(f: FormAnswers, onSite = false): Problems<FormAnswers> {
   const out: Problems<FormAnswers> = {}, need = (k: "subteam" | "role" | "hometown" | "involvements" | "experience" | "interests" | "goals" | "worked" | "different", say: string) => { if (!f[k].trim()) out[k] = say; };
   if (!f.enrollment) out.enrollment = "Choose one.";
   if (f.enrollment === "3400") { if (!f.enrolled) out.enrolled = "Choose one."; if (!f.credits) out.credits = "Choose how many credits."; }
+  if (onSite && !f.website) out.website = "Choose one.";
   need("subteam", "Choose your subteam."); need("role", "Choose your role."); need("hometown", "Enter your hometown.");
   need("involvements", "Write NA if there's nothing to list."); need("experience", "Write NA if there's nothing to list."); need("interests", "Tell us at least one.");
-  if (!isLink(f.linkedin) && !noLinkedIn(f.linkedin)) out.linkedin = f.linkedin.trim() ? "Paste a link to a LinkedIn profile, or write NA." : "Paste your link, or write NA.";
-  if (!f.headshot) out.headshot = "Upload your headshot, then tick this.";
+  if (!f.linkedinSoon && !isLink(f.linkedin)) out.linkedin = f.linkedin.trim() ? "Paste a link to a LinkedIn profile." : "Paste your link, or tick the box below.";
+  if (!f.headshot && !f.keepPhoto) out.headshot = "Upload your headshot, then tick this.";
   need("goals", "Tell us what you're hoping for."); need("worked", "Write NA if this is your first semester."); need("different", "Write NA if nothing comes to mind.");
   if (!f.resume) out.resume = "Choose one.";
   if (!f.safety) out.safety = "Finish the two modules, then tick this.";
@@ -71,7 +74,7 @@ export function formProblems(f: FormAnswers): Problems<FormAnswers> {
 /** The parts of the form, in order. Each is one screen. */
 export const PARTS: { title: string; fields: (keyof FormAnswers)[] }[] = [
   { title: "Course enrollment", fields: ["enrollment", "enrolled", "credits"] },
-  { title: "EWB website", fields: ["subteam", "role", "hometown", "involvements", "experience", "interests", "linkedin", "headshot"] },
+  { title: "EWB website", fields: ["website", "subteam", "role", "hometown", "involvements", "experience", "interests", "linkedin", "linkedinSoon", "headshot", "keepPhoto"] },
   { title: "Feedback", fields: ["goals", "worked", "different", "resume"] },
   { title: "ELL access and extras", fields: ["safety", "social"] },
 ];

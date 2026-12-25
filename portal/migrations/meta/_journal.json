@@ -50,6 +50,13 @@
       "when": 1798142759214,
       "tag": "0006_account_and_semester_form",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "6",
+      "when": 1798178638678,
+      "tag": "0007_website_updates",
+      "breakpoints": true
     }
   ]
 }

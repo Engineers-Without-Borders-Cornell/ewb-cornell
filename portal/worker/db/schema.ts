@@ -3,6 +3,7 @@ import { sql } from "drizzle-orm";
 import { index, integer, primaryKey, real, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqlite-core";
 import type { AttendanceStatus, Course, Flag, MeetingKind, Role } from "../../shared/enums.ts";
 import type { FormAnswers } from "../../shared/forms.ts";
+import type { SiteProfile } from "../../shared/website.ts";
 import type { Settings } from "../../shared/settings.ts";
 import type { GradeResult } from "../../shared/rules.ts";
 import type { StateType } from "../../shared/tickets.ts";
@@ -64,6 +65,8 @@ export const memberSubteams = sqliteTable("member_subteams", {
 /** One beginning-of-semester form per member. It's a draft until submittedAt is set. */
 export const semesterForms = sqliteTable("semester_forms", {
   memberId: text().primaryKey().references(() => members.id), answers: text({ mode: "json" }).$type<FormAnswers>().notNull(), submittedAt: at(), updatedAt: at().notNull(),
+  /** What they and the website last agreed on. See siteStatus in shared/website.ts. */
+  posted: text({ mode: "json" }).$type<SiteProfile>(),
 });
 
 export const sessions = sqliteTable("sessions", {

@@ -19,6 +19,7 @@
     "seed": "node scripts/seed.ts --local",
     "admin": "node scripts/admin.ts",
     "roster": "node scripts/roster.ts",
+    "form-links": "node scripts/form-links.ts",
     "drive:setup": "node scripts/drive-setup.ts"
   },
   "dependencies": {

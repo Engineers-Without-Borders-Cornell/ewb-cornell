@@ -261,6 +261,7 @@ const WORDS: Record<Stop["to"], (me: Me) => Words> = {
     why: "A short form about this semester: your enrollment, what goes on our website, and what you want from EWB.",
     steps: [
       "Fill in one part, then press **Next**. Each part saves as you go.",
+      "If you're already on ewbcornell.org, the website part shows your profile as it is now. Confirm it's all up to date, or change what isn't. We only ask for what's missing.",
       "Need your headshot or a Canvas module first? Press **Finish later** and come back. Home reminds you until it's done.",
       "**Send form** is on the last part. After that, **Change my answers** lets you fix something.",
       "Next semester we fill in your hometown, experience and interests from this one, so you only check them.",
@@ -272,6 +273,7 @@ const WORDS: Record<Stop["to"], (me: Me) => Words> = {
       "Choose **Still to finish** in the list to see who's left. **Remind** sends them a notification, once a day at most.",
       "Press **Open** beside a name to read their details and answers.",
       `A note under **Enrollment** means their answer doesn't match the roster. The roster decides how they're graded. ${admin ? "Open them and press **Update the roster** to change it." : "Ask a portal admin to change it."}`,
+      "**Website updates** lists people who are new or changed something on their profile. **Download updates only** gives you just those. Put them on ewbcornell.org, then press **Mark all done**, or open one person and press **Mark as done**.",
       "**Download CSV** saves everything, including phone numbers and Cornell IDs. Keep that file private, and delete it when you're done.",
     ] }; },
   /* ---------- Portal admins ---------- */
