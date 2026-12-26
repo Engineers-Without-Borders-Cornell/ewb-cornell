@@ -5,16 +5,23 @@ let script: Promise<void> | null = null;
 /** Loads Google's script once. A failed load is forgotten, so pressing the button tries again. */
 export const loadGoogle = () => script ??= new Promise<void>((done, fail) => { const s = document.createElement("script"); s.src = "https://accounts.google.com/gsi/client"; s.async = true; s.onload = () => done(); s.onerror = () => { script = null; s.remove(); fail(); }; document.head.append(s); });
 
+/** iPads say they're Macs, but Macs have no touch screen. */
+export const onIos = () => /iP(hone|ad|od)/.test(navigator.userAgent) || (/Mac/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
+/** The browser didn't let Google's window open. */
+export class Blocked extends Error {}
+
 /**
  * Opens Google's window and returns a token, or null if they closed it.
+ * Safari only opens a window right at a tap, so load the script first: with it loaded, nothing here waits before the window opens.
  * `drive.file` lets the portal add a file and open only the files it added. It can't see anything else in someone's Drive.
  */
 export async function askGoogle(clientId: string, scope: string, prompt?: string): Promise<string | null> {
-  try { await loadGoogle(); } catch { throw new Error("Google didn't load. Check your connection, or turn off a blocker for this page."); }
+  if (!window.google) try { await loadGoogle(); } catch { throw new Error("Google didn't load. Check your connection, or turn off a blocker for this page."); }
   return new Promise((done, fail) => window.google!.accounts.oauth2.initTokenClient({
     client_id: clientId, scope, hd: "cornell.edu", prompt,
     callback: (r) => r.access_token ? done(r.access_token) : r.error === "access_denied" ? done(null) : fail(new Error("Google didn't finish. Please try again.")),
-    error_callback: (e) => e.type === "popup_closed" ? done(null) : fail(new Error(e.type === "popup_failed_to_open" ? "Your browser blocked Google's window. Allow pop-ups for this page, then try again." : "Google didn't finish. Please try again.")),
+    error_callback: (e) => e.type === "popup_closed" ? done(null) : fail(e.type !== "popup_failed_to_open" ? new Error("Google didn't finish. Please try again.")
+      : new Blocked(onIos() ? "Google's window didn't open. Open this page in Safari, then try again." : "Your browser blocked Google's window. Allow pop-ups for this page, then try again.")),
   }).requestAccessToken());
 }
 

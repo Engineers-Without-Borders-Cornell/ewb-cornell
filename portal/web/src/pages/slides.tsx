@@ -5,6 +5,7 @@ import { describeViewing, runningOrder, slidesId, type Shown, type Spot, UNDER_T
 import type { AttendanceStatus } from "@shared/enums.ts";
 import { fmt } from "@shared/time.ts";
 import { api, ApiError, client, useApi, useSend } from "../lib/api.ts";
+import { loadGoogle } from "../lib/google.ts";
 import { type From, importDeck } from "../lib/import.ts";
 import { useAwake } from "../lib/live.tsx";
 import { pdf, readDeck } from "../lib/pdf.ts";
@@ -42,6 +43,7 @@ function useImport(id: string, old: Deck | null) {
 type Importing = ReturnType<typeof useImport>;
 function Trouble({ im }: { im: Importing }) {
   const config = useApi<{ clientId: string }>(im.err?.link ? "/auth/config" : null);
+  useEffect(() => { if (im.err?.link) loadGoogle().catch(() => {}); }, [im.err?.link]); // Safari only opens Google's window if this has loaded before the tap.
   return <div aria-live="polite">{im.doing && <p role="status" className="text-sm text-muted">{im.doing}</p>}{im.err && <Notice tone="warn">{im.err.text}{im.err.link && config.data?.clientId && <><br /><button className={quiet} onClick={() => void im.run({ link: im.err!.link!, clientId: config.data!.clientId })}>Made it with the GBody generator? Bring it in with your Google account instead</button></>}</Notice>}</div>;
 }
 function Bring({ im, first, link, onDone }: { im: Importing; first: string; link: string; onDone?: () => void }) {
